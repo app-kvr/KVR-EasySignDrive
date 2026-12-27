@@ -448,6 +448,13 @@ export default function Page() {
     persistProfileSigs(nextList);
   };
 
+  const handleSetPrimaryProfileSig = idx => {
+    const current = parseUserSigList(user?.sig_image);
+    if (idx <= 0 || !current[idx]) return;
+    const nextList = [current[idx], ...current.filter((_, i) => i !== idx)];
+    persistProfileSigs(nextList);
+  };
+
   const load = async (targetId = folderId, silent = false, targetSort = sortBy, targetYear = filterYear, targetMonth = filterMonth, targetStatus = statusFilter) => {
     const reqId = ++reqIdRef.current;
     const mirrorSegs = breadcrumbs.slice(1).map(b => b.name).join('/');
@@ -1180,8 +1187,10 @@ export default function Page() {
 
           {tab === 'profile' && (
             <div className="flex-1 min-w-0 flex items-center justify-end gap-2">
-              <span className="inline-flex items-center rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 h-8 text-[11px] font-medium text-slate-600 whitespace-nowrap">
-                @{user.username}
+              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 h-8 text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                <span>@{user.username}</span>
+                <span className="text-slate-300">·</span>
+                <span className="text-blue-900 font-semibold">{ROLES[user.role]}</span>
               </span>
             </div>
           )}
@@ -2483,138 +2492,336 @@ export default function Page() {
         );
       })()}
 
-      {tab === 'profile' && (
-        <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 overflow-y-auto thin-scroll space-y-2.5 sm:space-y-3">
-          {/* แถบข้อมูลบัญชี + ปุ่มออกจากระบบในแถวเดียว กระชับ */}
-          <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-blue-900 text-white text-base sm:text-lg font-bold grid place-items-center shrink-0 shadow-sm">
-                {(user.name || user.username || 'U').slice(0, 1).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate leading-tight">{user.name}</h2>
-                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                  <span className="text-[11px] text-slate-500 truncate">@{user.username}</span>
-                  <span className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200/80 px-1.5 py-0 text-[10px] font-semibold text-blue-950 leading-[16px]">
-                    {ROLES[user.role]}
-                  </span>
+      {tab === 'profile' && (() => {
+        const savedDisplayName = user.sig_opts?.displayName || user.name || '';
+        const savedFirstName = user.first_name || '';
+        const savedLastName = user.last_name || '';
+        const profileDirty =
+          profileForm.displayName.trim() !== savedDisplayName.trim() ||
+          profileForm.firstName.trim() !== savedFirstName.trim() ||
+          profileForm.lastName.trim() !== savedLastName.trim();
+        const previewName =
+          profileForm.displayName.trim() ||
+          [profileForm.firstName.trim(), profileForm.lastName.trim()].filter(Boolean).join(' ') ||
+          user.name ||
+          user.username ||
+          '';
+        const isErrMsg = profileMsg.includes('ไม่') || profileMsg.includes('เต็ม');
+
+        return (
+          <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2 sm:py-4 overflow-y-auto thin-scroll">
+            <div className="w-full max-w-5xl mx-auto space-y-2.5 sm:space-y-3">
+              {/* การ์ดข้อมูลบัญชี + สถิติย่อ + ออกจากระบบ */}
+              <section className="rounded-2xl bg-blue-950 text-white shadow-md shadow-blue-950/10 px-3.5 py-2.5 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                <div className="flex items-center justify-between gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-white/15 border border-white/25 text-white text-base sm:text-lg font-bold grid place-items-center shrink-0">
+                      {(user.name || user.username || 'U').slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-sm sm:text-base font-bold text-white truncate leading-tight">
+                        {user.name}
+                      </h2>
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                        <span className="text-[11px] text-blue-100/85 truncate">@{user.username}</span>
+                        <span className="inline-flex items-center rounded-full bg-white/15 border border-white/25 px-2 py-0 text-[10px] font-medium text-blue-50 leading-[16px]">
+                          {ROLES[user.role]}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* ปุ่มออกจากระบบบนมือถือ (แถวเดียวกับชื่อ) */}
+                  <button
+                    type="button"
+                    onClick={() => setLogoutConfirm(true)}
+                    className="sm:hidden shrink-0 inline-flex items-center justify-center gap-1 rounded-xl border border-white/20 bg-white/10 hover:bg-rose-500/85 active:scale-[0.98] text-white font-semibold px-2.5 h-8 text-[11px] whitespace-nowrap transition-colors"
+                  >
+                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
+                    </svg>
+                    <span>ออก</span>
+                  </button>
                 </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLogoutConfirm(true)}
-              className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 active:scale-[0.98] text-rose-700 font-semibold px-3 h-8 text-xs whitespace-nowrap transition-colors"
-            >
-              <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
-              </svg>
-              <span>ออกจากระบบ</span>
-            </button>
-          </section>
 
-          {/* 2 การ์ดหลักคู่กันบนคอม / เรียงกระชับบนมือถือ */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
-            <form onSubmit={saveProfile} className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3.5 sm:p-4 flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[13px] sm:text-sm font-bold text-slate-900">ตั้งค่าชื่อเฉพาะผู้ใช้</h3>
-                <span className="text-[10px] text-slate-400 shrink-0">แยกตามบัญชี</span>
-              </div>
+                <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-2.5 shrink-0">
+                  <div className="flex-1 sm:flex-initial grid grid-cols-3 gap-1.5 sm:gap-2">
+                    <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1 text-center min-w-[68px] sm:min-w-[76px]">
+                      <p className="text-[10px] text-blue-100/80 leading-tight truncate">เซ็นแล้ว</p>
+                      <p className="text-sm font-bold text-white tabular-nums leading-tight mt-0.5">
+                        {dashLoading && !dash ? '…' : fmtNum(dash?.mySignedCount ?? 0)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { changeStatus(defaultStatus); setTab('docs'); }}
+                      className="rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-2.5 py-1 text-center min-w-[68px] sm:min-w-[76px] transition-colors"
+                    >
+                      <p className="text-[10px] text-blue-100/80 leading-tight truncate">รอฉันเซ็น</p>
+                      <p className="text-sm font-bold text-amber-300 tabular-nums leading-tight mt-0.5">
+                        {dashLoading && !dash ? '…' : fmtNum(myPendingCount)}
+                      </p>
+                    </button>
+                    <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1 text-center min-w-[68px] sm:min-w-[76px]">
+                      <p className="text-[10px] text-blue-100/80 leading-tight truncate">ลายเซ็น</p>
+                      <p className="text-sm font-bold text-emerald-300 tabular-nums leading-tight mt-0.5">
+                        {savedSigs.length}/3
+                      </p>
+                    </div>
+                  </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <label className="col-span-2 block space-y-1">
-                  <span className="text-[11px] text-slate-600 font-medium">ชื่อที่แสดงในระบบ</span>
-                  <input
-                    className={fieldCls + ' h-9 text-xs'}
-                    placeholder="เว้นว่างเพื่อใช้ชื่อ-นามสกุลด้านล่าง"
-                    value={profileForm.displayName}
-                    onChange={e => setProfileForm(f => ({ ...f, displayName: e.target.value }))}
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-slate-600 font-medium">ชื่อจริง</span>
-                  <input
-                    className={fieldCls + ' h-9 text-xs'}
-                    placeholder="กรอกชื่อ"
-                    value={profileForm.firstName}
-                    onChange={e => setProfileForm(f => ({ ...f, firstName: e.target.value }))}
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-slate-600 font-medium">นามสกุล</span>
-                  <input
-                    className={fieldCls + ' h-9 text-xs'}
-                    placeholder="กรอกนามสกุล"
-                    value={profileForm.lastName}
-                    onChange={e => setProfileForm(f => ({ ...f, lastName: e.target.value }))}
-                  />
-                </label>
-              </div>
+                  {/* ปุ่มออกจากระบบบนคอม */}
+                  <button
+                    type="button"
+                    onClick={() => setLogoutConfirm(true)}
+                    className="hidden sm:inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-rose-500 hover:border-rose-500 active:scale-[0.98] text-white font-semibold px-3 h-9 text-xs whitespace-nowrap transition-colors"
+                  >
+                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
+                    </svg>
+                    <span>ออกจากระบบ</span>
+                  </button>
+                </div>
+              </section>
 
-              <div className="mt-auto flex items-center justify-between gap-2 pt-1">
-                <p role="status" className={`text-[11px] font-medium truncate min-h-4 ${profileMsg.includes('ไม่') ? 'text-rose-600' : 'text-emerald-700'}`}>
-                  {profileMsg}
-                </p>
-                <button
-                  type="submit"
-                  disabled={profileSaving}
-                  className="shrink-0 inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold px-4 h-8 text-xs shadow-sm disabled:opacity-40 whitespace-nowrap transition-colors"
+              {/* 2 การ์ดหลักสมดุล: ข้อมูลชื่อ + ลายเซ็นที่บันทึกไว้ */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
+                {/* ข้อมูลชื่อผู้ใช้ */}
+                <form
+                  onSubmit={saveProfile}
+                  className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3 sm:p-4 flex flex-col gap-2.5"
                 >
-                  {profileSaving ? 'กำลังบันทึก…' : 'บันทึกข้อมูล'}
-                </button>
-              </div>
-            </form>
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-6 h-6 rounded-lg bg-blue-50 text-blue-900 grid place-items-center shrink-0">
+                        <UserIcon />
+                      </span>
+                      <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">ข้อมูลชื่อผู้ใช้</h3>
+                    </div>
+                    <span className="text-[10px] text-slate-500 bg-slate-50 border border-slate-200/70 rounded-md px-2 py-0.5 truncate max-w-[165px] sm:max-w-[240px]">
+                      แสดงเป็น: <strong className="text-slate-800 font-semibold">{previewName}</strong>
+                    </span>
+                  </div>
 
-            <section className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3.5 sm:p-4 flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[13px] sm:text-sm font-bold text-slate-900">ลายเซ็นที่บันทึกไว้ ({savedSigs.length}/3)</h3>
-                <button
-                  type="button"
-                  disabled={savedSigs.length >= 3}
-                  onClick={() => setProfilePadOpen(true)}
-                  className="shrink-0 inline-flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold px-2.5 h-7 text-[11px] whitespace-nowrap disabled:opacity-45 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 transition-colors"
-                >
-                  {savedSigs.length >= 3 ? 'เต็มแล้ว' : '+ เพิ่ม'}
-                </button>
-              </div>
+                  <div className="grid grid-cols-2 gap-2 sm:gap-2.5 text-xs">
+                    <label className="col-span-2 block space-y-1">
+                      <span className="text-[11px] text-slate-600 font-medium">ชื่อที่แสดงในระบบ</span>
+                      <input
+                        className={fieldCls + ' h-9 px-3 text-xs'}
+                        placeholder="เว้นว่างเพื่อใช้ชื่อ-นามสกุลด้านล่าง"
+                        value={profileForm.displayName}
+                        onChange={e => setProfileForm(f => ({ ...f, displayName: e.target.value }))}
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-slate-600 font-medium">ชื่อจริง</span>
+                      <input
+                        className={fieldCls + ' h-9 px-3 text-xs'}
+                        placeholder="กรอกชื่อ"
+                        value={profileForm.firstName}
+                        onChange={e => setProfileForm(f => ({ ...f, firstName: e.target.value }))}
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-slate-600 font-medium">นามสกุล</span>
+                      <input
+                        className={fieldCls + ' h-9 px-3 text-xs'}
+                        placeholder="กรอกนามสกุล"
+                        value={profileForm.lastName}
+                        onChange={e => setProfileForm(f => ({ ...f, lastName: e.target.value }))}
+                      />
+                    </label>
+                  </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                {[0, 1, 2].map(idx => {
-                  const item = savedSigs[idx];
-                  return item ? (
-                    <div key={idx} className="relative h-[68px] sm:h-20 rounded-xl border border-slate-200 bg-slate-50/70 p-1.5 flex items-center justify-center">
-                      <img src={item} alt={`ลายเซ็น ${idx + 1}`} className="max-h-full max-w-full object-contain" />
+                  <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+                    <p
+                      role="status"
+                      className={`text-[11px] font-medium truncate min-w-0 ${
+                        profileMsg
+                          ? isErrMsg
+                            ? 'text-rose-600'
+                            : 'text-emerald-700'
+                          : profileDirty
+                            ? 'text-amber-700'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {profileMsg || (profileDirty ? 'มีการแก้ไขที่ยังไม่บันทึก' : 'ข้อมูลล่าสุดถูกบันทึกแล้ว')}
+                    </p>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {profileDirty && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setProfileForm({
+                              displayName: savedDisplayName,
+                              firstName: savedFirstName,
+                              lastName: savedLastName
+                            })
+                          }
+                          className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-medium px-2.5 h-8 text-xs whitespace-nowrap transition-colors"
+                        >
+                          ยกเลิก
+                        </button>
+                      )}
                       <button
-                        type="button"
-                        onClick={() => setDeleteProfileSigIdx(idx)}
-                        aria-label={`ลบลายเซ็นที่ ${idx + 1}`}
-                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs leading-none grid place-items-center shadow-sm"
+                        type="submit"
+                        disabled={profileSaving || !profileDirty}
+                        className="inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold px-3.5 h-8 text-xs shadow-sm disabled:opacity-40 whitespace-nowrap transition-colors"
                       >
-                        ×
+                        {profileSaving ? 'กำลังบันทึก…' : 'บันทึกข้อมูล'}
                       </button>
                     </div>
-                  ) : (
+                  </div>
+                </form>
+
+                {/* ลายเซ็นที่บันทึกไว้ */}
+                <section className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3 sm:p-4 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-6 h-6 rounded-lg bg-amber-50 text-amber-700 grid place-items-center shrink-0">
+                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
+                        </svg>
+                      </span>
+                      <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">
+                        ลายเซ็น ({savedSigs.length}/3)
+                      </h3>
+                    </div>
                     <button
-                      key={idx}
                       type="button"
+                      disabled={savedSigs.length >= 3}
                       onClick={() => setProfilePadOpen(true)}
-                      className="h-[68px] sm:h-20 rounded-xl border border-dashed border-slate-300 bg-slate-50/40 hover:bg-blue-50/50 hover:border-blue-300 grid place-items-center text-[11px] font-medium text-slate-400 hover:text-blue-900 transition-colors"
+                      className="shrink-0 inline-flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold px-2.5 h-7 text-[11px] whitespace-nowrap disabled:opacity-45 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 transition-colors"
                     >
-                      + ว่าง
+                      {savedSigs.length >= 3 ? 'เต็มแล้ว' : '+ เพิ่มลายเซ็น'}
                     </button>
-                  );
-                })}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {[0, 1, 2].map(idx => {
+                      const item = savedSigs[idx];
+                      const isPrimary = idx === 0;
+                      return item ? (
+                        <div
+                          key={idx}
+                          className={`group relative h-[92px] sm:h-[108px] rounded-xl border p-1.5 flex flex-col items-center justify-between transition-colors ${
+                            isPrimary
+                              ? 'border-blue-300 bg-blue-50/40 ring-1 ring-inset ring-blue-100'
+                              : 'border-slate-200 bg-slate-50/70'
+                          }`}
+                        >
+                          <div className="w-full flex items-center justify-between gap-1 shrink-0">
+                            <span
+                              className={`text-[9px] font-bold px-1.5 rounded leading-[15px] ${
+                                isPrimary
+                                  ? 'bg-blue-900 text-white'
+                                  : 'bg-white border border-slate-200 text-slate-500'
+                              }`}
+                            >
+                              {isPrimary ? 'หลัก' : `#${idx + 1}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteProfileSigIdx(idx)}
+                              aria-label={`ลบลายเซ็นที่ ${idx + 1}`}
+                              className="w-5 h-5 rounded-full bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs leading-none grid place-items-center shadow-sm"
+                            >
+                              ×
+                            </button>
+                          </div>
+
+                          <div className="flex-1 min-h-0 w-full flex items-center justify-center py-0.5">
+                            <img src={item} alt={`ลายเซ็น ${idx + 1}`} className="max-h-full max-w-full object-contain" />
+                          </div>
+
+                          {!isPrimary ? (
+                            <button
+                              type="button"
+                              onClick={() => handleSetPrimaryProfileSig(idx)}
+                              className="shrink-0 w-full rounded-md bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[9px] font-semibold text-slate-600 hover:text-blue-900 h-4 leading-none transition-colors"
+                            >
+                              ตั้งเป็นหลัก
+                            </button>
+                          ) : (
+                            <span className="shrink-0 text-[9px] font-medium text-blue-800/80 h-4 leading-4">
+                              ใช้ค่าเริ่มต้น
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setProfilePadOpen(true)}
+                          className="h-[92px] sm:h-[108px] rounded-xl border border-dashed border-slate-300 bg-slate-50/40 hover:bg-blue-50/50 hover:border-blue-300 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-blue-900 transition-colors"
+                        >
+                          <span className="text-base leading-none font-light">+</span>
+                          <span className="text-[10px] font-medium">เพิ่ม</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <p className="mt-auto text-[10px] sm:text-[11px] text-slate-400 leading-snug">
+                    {savedSigs.length >= 3
+                      ? 'ครบ 3/3 แล้ว ลบของเดิมก่อนหากต้องการเปลี่ยนใหม่'
+                      : 'ลายเซ็น “หลัก” จะถูกเลือกอัตโนมัติในหน้าเซ็นเอกสาร'}
+                  </p>
+                </section>
               </div>
 
-              <p className="mt-auto text-[11px] text-slate-400 leading-snug">
-                {savedSigs.length >= 3
-                  ? 'ครบ 3/3 แล้ว กรุณาลบของเดิมก่อนเพิ่มใหม่'
-                  : `ซิงค์กับหน้าเซ็นเอกสารเฉพาะบัญชี @${user.username}`}
-              </p>
-            </section>
-          </div>
-        </main>
-      )}
+              {/* แถบโฟลเดอร์ที่ปักหมุดแบบกระชับ */}
+              <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm px-3 sm:px-4 py-2 sm:py-2.5 flex items-center gap-2 min-w-0">
+                <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 whitespace-nowrap">
+                  <span className="text-amber-500"><PinIcon filled={pinnedItems.length > 0} /></span>
+                  <span>ปักหมุด ({pinnedItems.length})</span>
+                </span>
+                {pinnedItems.length > 0 ? (
+                  <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto thin-scroll">
+                    {pinnedItems.map(p => (
+                      <div
+                        key={p.id}
+                        className="shrink-0 inline-flex items-center rounded-lg border border-amber-200 bg-amber-50/80 hover:bg-amber-100/80 text-amber-950 overflow-hidden h-7 max-w-[180px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openPinned(p)}
+                          title={p.path ? `${p.path} / ${p.name}` : p.name}
+                          className="px-2 h-full inline-flex items-center gap-1 text-[11px] font-medium min-w-0"
+                        >
+                          <span className="truncate">{p.name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePin(p)}
+                          aria-label={`เลิกปักหมุด ${p.name}`}
+                          className="px-1.5 h-full border-l border-amber-200/80 text-amber-600 hover:bg-rose-50 hover:text-rose-600 text-xs leading-none"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="flex-1 min-w-0 text-[11px] text-slate-400 truncate">
+                    ยังไม่มีโฟลเดอร์ที่ปักหมุด — กดปักหมุดได้จากหน้าเอกสาร
+                  </p>
+                )}
+              </section>
+            </div>
+
+            {msg && (
+              <div className="fixed bottom-16 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
+                <div role="status" className="pointer-events-auto text-xs font-medium text-white bg-blue-950/92 backdrop-blur-md border border-blue-950 rounded-full shadow-lg px-3.5 py-1.5 flex items-center gap-2.5">
+                  <span>{msg}</span>
+                  <button className="text-blue-200 hover:text-white font-semibold leading-none" onClick={() => setMsg('')} aria-label="ปิดแจ้งเตือน">×</button>
+                </div>
+              </div>
+            )}
+          </main>
+        );
+      })()}
 
       {tab === 'docs' && (
       <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-2">

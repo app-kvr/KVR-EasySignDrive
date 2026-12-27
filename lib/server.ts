@@ -19,17 +19,54 @@ export class ConfigError extends Error {
   }
 }
 
+const stripEnvQuotes = (raw?: string): string => {
+  let v = String(raw ?? '').trim();
+  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+    v = v.slice(1, -1).trim();
+  }
+  return v;
+};
+
+const normalizeSupabaseUrl = (raw?: string): string => {
+  let url = stripEnvQuotes(raw);
+  if (!url) return '';
+  if (!/^https?:\/\//i.test(url) && /^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(url)) {
+    url = `https://${url}`;
+  }
+  return url;
+};
+
+const isValidHttpUrl = (url: string): boolean => {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !!parsed.hostname;
+  } catch {
+    return false;
+  }
+};
+
+const isValidHttpHeaderToken = (value: string): boolean => {
+  if (!value) return false;
+  // Must be printable ASCII (ByteString-safe) and not masked bullet/asterisk placeholders
+  if (!/^[\x21-\x7E]+$/.test(value)) return false;
+  if (/^\*+$/.test(value)) return false;
+  return true;
+};
+
 export const getMissingSupabaseEnv = () => {
   const missing = [];
-  if (!process.env.SUPABASE_URL?.trim()) missing.push('SUPABASE_URL');
-  if (!process.env.SUPABASE_SERVICE_KEY?.trim()) missing.push('SUPABASE_SERVICE_KEY');
+  const url = normalizeSupabaseUrl(process.env.SUPABASE_URL);
+  const key = stripEnvQuotes(process.env.SUPABASE_SERVICE_KEY);
+  if (!url || !isValidHttpUrl(url)) missing.push('SUPABASE_URL');
+  if (!isValidHttpHeaderToken(key)) missing.push('SUPABASE_SERVICE_KEY');
   return missing;
 };
 
 export const getMissingDriveEnv = () => {
   const missing = [];
-  if (!process.env.GOOGLE_CLIENT_EMAIL?.trim()) missing.push('GOOGLE_CLIENT_EMAIL');
-  if (!process.env.GOOGLE_PRIVATE_KEY?.trim()) missing.push('GOOGLE_PRIVATE_KEY');
+  if (!stripEnvQuotes(process.env.GOOGLE_CLIENT_EMAIL)) missing.push('GOOGLE_CLIENT_EMAIL');
+  if (!stripEnvQuotes(process.env.GOOGLE_PRIVATE_KEY)) missing.push('GOOGLE_PRIVATE_KEY');
   return missing;
 };
 
@@ -47,11 +84,29 @@ export async function getMeta(id) {
 
 export const db = () => {
   if (!cachedDb) {
+    const rawUrl = stripEnvQuotes(process.env.SUPABASE_URL);
+    const url = normalizeSupabaseUrl(process.env.SUPABASE_URL);
+    const key = stripEnvQuotes(process.env.SUPABASE_SERVICE_KEY);
+    if (rawUrl && !isValidHttpUrl(url)) {
+      throw new ConfigError('ค่า SUPABASE_URL ไม่ถูกต้อง (ต้องเป็น URL ที่ขึ้นต้นด้วย https:// เช่น https://xxxx.supabase.co)');
+    }
+    if (key && !isValidHttpHeaderToken(key)) {
+      const hasBullet = /[\u2022\u25CF\u00B7]/.test(key);
+      throw new ConfigError(
+        hasBullet
+          ? 'ค่า SUPABASE_SERVICE_KEY ไม่ถูกต้อง (มีอักขระ • ที่คัดลอกจากช่องปิดบังรหัส กรุณาคัดลอก Service Role Key จริงจาก Supabase Dashboard)'
+          : 'ค่า SUPABASE_SERVICE_KEY ไม่ถูกต้อง (ต้องเป็นตัวอักษรภาษาอังกฤษ/ตัวเลข ไม่มีช่องว่างหรืออักขระพิเศษภาษาไทย)'
+      );
+    }
     const missing = getMissingSupabaseEnv();
     if (missing.length) {
       throw new ConfigError(`ยังไม่ได้ตั้งค่า ${missing.join(', ')} ใน environment variables`);
     }
-    cachedDb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+    try {
+      cachedDb = createClient(url, key);
+    } catch (e: any) {
+      throw new ConfigError(e?.message || 'ค่า SUPABASE_URL หรือ SUPABASE_SERVICE_KEY ไม่ถูกต้อง');
+    }
   }
   return cachedDb;
 };
@@ -61,15 +116,28 @@ export const drive = () => {
     if (missing.length) {
       throw new ConfigError(`ยังไม่ได้ตั้งค่า ${missing.join(', ')} ใน environment variables`);
     }
+    const email = stripEnvQuotes(process.env.GOOGLE_CLIENT_EMAIL);
+    const privateKey = stripEnvQuotes(process.env.GOOGLE_PRIVATE_KEY).replace(/\\n/g, '\n');
     cachedDrive = google.drive({ version: 'v3', auth: new google.auth.JWT({
-      email: process.env.GOOGLE_CLIENT_EMAIL,
-      key: process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n'),
+      email,
+      key: privateKey,
       scopes: ['https://www.googleapis.com/auth/drive'] }) });
   }
   return cachedDrive;
 };
 export const fail = (msg, status = 400) => Response.json({ error: msg }, { status });
-export const check = ({ error, data }) => { if (error) throw error; return data; };
+export const check = ({ error, data }) => {
+  if (error) {
+    const msg = String(error?.message || '');
+    if (msg.includes('ByteString') || msg.includes('Invalid supabaseUrl') || msg.includes('Invalid API key')) {
+      throw new ConfigError(
+        'ค่า SUPABASE_SERVICE_KEY หรือ SUPABASE_URL ไม่ถูกต้อง (กรุณาคัดลอกค่าจริงจาก Supabase Dashboard โดยไม่มีอักขระ • หรือช่องว่าง)'
+      );
+    }
+    throw error;
+  }
+  return data;
+};
 
 export async function findUser(username, password) {
   if (!username || !password) return null;

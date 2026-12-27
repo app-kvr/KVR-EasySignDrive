@@ -210,19 +210,18 @@ async function start() {
 
   // GET /api/health
   app.get('/api/health', async (_req, res) => {
-    const missing = getMissingSupabaseEnv();
-    if (missing.length) {
-      return res.json({
-        ok: false,
-        configured: false,
-        missing,
-        error: `Missing environment variables: ${missing.join(', ')}`,
-      });
-    }
     try {
       check(await db().from('users').select('id').limit(1));
       return res.json({ ok: true, configured: true });
     } catch (e: any) {
+      if (e?.status === 503) {
+        return res.json({
+          ok: false,
+          configured: false,
+          missing: getMissingSupabaseEnv(),
+          error: e.message,
+        });
+      }
       console.error(e);
       return res.status(500).json({ ok: false, configured: true, error: e?.message || 'error' });
     }
