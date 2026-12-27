@@ -84,12 +84,14 @@ export async function findUser(username, password) {
   if (!user || user.password !== password) return null;
   if (!user.name || !['HEAD', 'PCQI'].includes(user.role)) return null;
   const fullName = [user.first_name, user.last_name].map(s => (s || '').trim()).filter(Boolean).join(' ');
+  const sigOpts = user.sig_opts && typeof user.sig_opts === 'object' ? user.sig_opts : {};
+  const customDisplayName = typeof sigOpts.displayName === 'string' ? sigOpts.displayName.trim() : '';
   return {
     username: user.username,
-    name: fullName || user.name,
+    name: customDisplayName || fullName || user.name,
     first_name: user.first_name || '',
     last_name: user.last_name || '',
-    sig_opts: user.sig_opts && typeof user.sig_opts === 'object' ? user.sig_opts : {},
+    sig_opts: sigOpts,
     sig_image: user.sig_image || '',
     role: user.role
   };

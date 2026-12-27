@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjs from 'pdfjs-dist';
-import SignatureCanvas from 'react-signature-canvas';
+import SignaturePadCanvas from './SignaturePadCanvas';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 
 const ROLES = { HEAD: 'หัวหน้าแผนก', PCQI: 'PCQI' };
-const primaryBtn = 'inline-flex items-center justify-center rounded-xl bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white font-medium px-3.5 h-10 text-xs sm:text-sm shadow-sm disabled:opacity-40 whitespace-nowrap';
+const primaryBtn = 'inline-flex items-center justify-center rounded-xl bg-blue-900 hover:bg-blue-950 active:scale-[0.98] text-white font-medium px-3.5 h-10 text-xs sm:text-sm shadow-sm disabled:opacity-40 whitespace-nowrap';
 const ghostBtn = 'inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-700 font-medium px-3 h-10 text-xs sm:text-sm disabled:opacity-40 whitespace-nowrap';
 const warnBtn = 'inline-flex items-center justify-center rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-medium px-3 h-10 text-xs sm:text-sm disabled:opacity-40 whitespace-nowrap';
 const dangerBtn = 'inline-flex items-center justify-center rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-medium px-3.5 h-10 text-xs sm:text-sm shadow-sm disabled:opacity-40 whitespace-nowrap';
 const modalWrap = 'fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-sm grid place-items-center p-4';
 const modalCard = 'bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-3 w-full max-w-sm';
-const fieldCls = 'w-full rounded-xl border border-slate-200 bg-white px-3 h-9 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600';
+const fieldCls = 'w-full rounded-xl border border-slate-200 bg-white px-3 h-9 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/25 focus:border-blue-800';
 
 const loadImg = (src: string): Promise<HTMLImageElement> => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 
@@ -23,6 +23,12 @@ const PointerIcon = () => (
 const PenIcon = () => (
   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
     <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
+  </svg>
+);
+const SignatureIcon = () => (
+  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 17c2.4-6.2 4.2-9.5 5.4-9.5 1.4 0 .4 7.5 1.8 7.5 1.3 0 2.6-4.5 3.8-4.5 1 0 .6 3.5 1.9 3.5 1 0 2.2-1.6 3.6-1.6.7 0 1.2.4 1.5 1.1" />
+    <path strokeLinecap="round" d="M3 20h18" />
   </svg>
 );
 const SlidersIcon = () => (
@@ -161,6 +167,7 @@ async function stampLocalPdfAndDownload(localFile, { box, image, whiteouts = [],
 const DEFAULT_AUTO_KEYWORDS = ['PCQI :', 'หัวหน้าแผนก :', 'ผู้อนุมัติ :', 'ลงชื่อ :'];
 const AUTO_KW_KEY = 'autoPlaceKeywords';
 const AUTO_KW_ACTIVE_KEY = 'autoPlaceActiveKeyword';
+const userKey = (base: string, username?: string) => (username ? `${base}:${username}` : base);
 
 function loadAutoKeywords(user) {
   const fromDb = user?.sig_opts?.autoKeywords;
@@ -169,7 +176,7 @@ function loadAutoKeywords(user) {
     if (cleaned.length) return cleaned;
   }
   try {
-    const raw = localStorage.getItem(AUTO_KW_KEY);
+    const raw = localStorage.getItem(userKey(AUTO_KW_KEY, user?.username));
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr) && arr.length) {
@@ -185,7 +192,7 @@ function loadActiveKeyword(list, user) {
   const fromDb = user?.sig_opts?.autoKeyword;
   if (fromDb && list.includes(fromDb)) return fromDb;
   try {
-    const saved = localStorage.getItem(AUTO_KW_ACTIVE_KEY);
+    const saved = localStorage.getItem(userKey(AUTO_KW_ACTIVE_KEY, user?.username));
     if (saved && list.includes(saved)) return saved;
   } catch {}
   return list[0] || 'PCQI :';
@@ -251,7 +258,12 @@ function buildKeywordPatterns(rawKeyword) {
   return patterns;
 }
 
-async function findKeywordPosition(pdfDoc, keyword = 'PCQI :', sigAspect = 2) {
+const SIG_AREA_H = 220;
+const SIG_BASE_W = 600;
+const SIG_TARGET_RATIO = 2.4;
+const AUTO_MATCH_FONT_SIZE = Math.round(SIG_AREA_H / SIG_TARGET_RATIO);
+
+async function findKeywordPosition(pdfDoc, keyword = 'PCQI :', sigAspect = 2, stampMeta: any = null) {
   if (!pdfDoc) return null;
   const patterns = buildKeywordPatterns(keyword);
   if (!patterns.length) return null;
@@ -318,11 +330,16 @@ async function findKeywordPosition(pdfDoc, keyword = 'PCQI :', sigAspect = 2) {
           const lineBottom = Math.max(...line.items.map(s => s.yBottom));
           const lineMidY = (lineTop + lineBottom) / 2;
 
-          // ปรับขนาดลายเซ็นให้ใกล้เคียงกับขนาดตัวหนังสือของบรรทัดที่พบ
+          // ปรับขนาดพื้นที่ลายเซ็นให้สมดุลกับขนาดตัวหนังสือของบรรทัดที่พบ
+          // หากมีข้อความใต้ลายเซ็น จะขยายกล่องรวมตามสัดส่วนเพื่อไม่ให้ลายเซ็นหดและให้ขนาดอักษรตรงจริง
           const matchedFontH = it.fontH || line.fontH || 12;
           const pageAspect = vp.width / vp.height;
-          const safeAspect = sigAspect || 2;
-          const targetHpx = Math.max(18, Math.min(matchedFontH * 2.6, vp.height * 0.11));
+          const safeAspect = stampMeta?.aspect || sigAspect || 2;
+          const hasCaption = !!(stampMeta && stampMeta.lineCount > 0 && stampMeta.height > stampMeta.sigAreaH);
+          const sigHpx = Math.max(18, Math.min(matchedFontH * SIG_TARGET_RATIO, vp.height * 0.095));
+          const targetHpx = hasCaption
+            ? sigHpx * (stampMeta.height / stampMeta.sigAreaH)
+            : Math.max(18, Math.min(matchedFontH * 2.6, vp.height * 0.11));
           const targetWpx = targetHpx * safeAspect;
           const padX = 0.006;
           const rawX = Math.max(0, labelEndX / vp.width + padX);
@@ -334,7 +351,10 @@ async function findKeywordPosition(pdfDoc, keyword = 'PCQI :', sigAspect = 2) {
             w = (h * safeAspect) / pageAspect;
           }
           const x = Math.min(rawX, 1 - w);
-          const y = Math.max(0, Math.min(lineMidY / vp.height - h * 0.52, 0.98 - h));
+          const sigCenterFrac = hasCaption
+            ? (stampMeta.sigAreaH * 0.5) / stampMeta.height
+            : 0.52;
+          const y = Math.max(0, Math.min(lineMidY / vp.height - h * sigCenterFrac, 0.98 - h));
 
           found = {
             page: pageIdx,
@@ -342,7 +362,8 @@ async function findKeywordPosition(pdfDoc, keyword = 'PCQI :', sigAspect = 2) {
             y: +y.toFixed(4),
             w: +w.toFixed(4),
             h: +h.toFixed(4),
-            label: matchLabel
+            label: matchLabel,
+            matchedFontH: +matchedFontH.toFixed(2)
           };
         }
       }
@@ -368,22 +389,28 @@ const DEFAULT_OPTS = {
   beYear: false,
   showTime: false,
   extraText: '',
-  fontSize: 28
+  fontSize: 28,
+  matchKeywordSize: false
 };
 
 function loadOpts(user: any) {
   let saved: Record<string, any> = {};
   try {
-    const raw = localStorage.getItem('sigOpts');
+    const raw = localStorage.getItem(userKey('sigOpts', user?.username));
     if (raw) saved = JSON.parse(raw);
   } catch {}
   const dbOpts = user?.sig_opts && typeof user.sig_opts === 'object' ? user.sig_opts : {};
-  return {
+  const merged = {
     ...DEFAULT_OPTS,
     ...saved,
     ...dbOpts,
     firstName: user?.first_name ?? dbOpts.firstName ?? saved.firstName ?? '',
     lastName: user?.last_name ?? dbOpts.lastName ?? saved.lastName ?? ''
+  };
+  return {
+    ...merged,
+    fontSize: Math.max(16, Math.min(120, Number(merged.fontSize) || DEFAULT_OPTS.fontSize)),
+    matchKeywordSize: Boolean(merged.matchKeywordSize)
   };
 }
 
@@ -404,22 +431,13 @@ function parseSigList(raw) {
 }
 
 function loadSavedSigList(user) {
-  const fromDb = parseSigList(user?.sig_image);
-  if (fromDb.length) return fromDb;
-  try {
-    const localList = parseSigList(localStorage.getItem('sigList'));
-    if (localList.length) return localList;
-    const legacy = localStorage.getItem('sig') || sessionStorage.getItem('sig');
-    return parseSigList(legacy);
-  } catch {
-    return [];
-  }
+  return parseSigList(user?.sig_image);
 }
 
 const POS_KEY = 'sigPosHistory';
-function loadPosPresets(folderId) {
+function loadPosPresets(folderId, username?: string) {
   try {
-    const all = JSON.parse(localStorage.getItem(POS_KEY) || '{}');
+    const all = JSON.parse(localStorage.getItem(userKey(POS_KEY, username)) || '{}');
     const list = all[folderId || 'root'];
     return Array.isArray(list) ? list : [];
   } catch {
@@ -434,9 +452,10 @@ function isSamePos(a, b) {
     Math.abs(a.w - b.w) < 0.02;
 }
 
-function savePosPreset(folderId, pos) {
+function savePosPreset(folderId, pos, username?: string) {
   if (!pos) return [];
   const key = folderId || 'root';
+  const storeKey = userKey(POS_KEY, username);
   const entry = {
     page: pos.page,
     x: +pos.x.toFixed(4),
@@ -445,32 +464,34 @@ function savePosPreset(folderId, pos) {
     h: +pos.h.toFixed(4)
   };
   try {
-    const all = JSON.parse(localStorage.getItem(POS_KEY) || '{}');
+    const all = JSON.parse(localStorage.getItem(storeKey) || '{}');
     const prev = Array.isArray(all[key]) ? all[key] : [];
     const next = [entry, ...prev.filter(item => !isSamePos(item, entry))].slice(0, 5);
     all[key] = next;
-    localStorage.setItem(POS_KEY, JSON.stringify(all));
+    localStorage.setItem(storeKey, JSON.stringify(all));
     return next;
   } catch {
     return [entry];
   }
 }
 
-function cachePosPresets(folderId, presets) {
+function cachePosPresets(folderId, presets, username?: string) {
   const key = folderId || 'root';
+  const storeKey = userKey(POS_KEY, username);
   try {
-    const all = JSON.parse(localStorage.getItem(POS_KEY) || '{}');
+    const all = JSON.parse(localStorage.getItem(storeKey) || '{}');
     all[key] = presets;
-    localStorage.setItem(POS_KEY, JSON.stringify(all));
+    localStorage.setItem(storeKey, JSON.stringify(all));
   } catch {}
 }
 
-function clearPosPresets(folderId) {
+function clearPosPresets(folderId, username?: string) {
   const key = folderId || 'root';
+  const storeKey = userKey(POS_KEY, username);
   try {
-    const all = JSON.parse(localStorage.getItem(POS_KEY) || '{}');
+    const all = JSON.parse(localStorage.getItem(storeKey) || '{}');
     delete all[key];
-    localStorage.setItem(POS_KEY, JSON.stringify(all));
+    localStorage.setItem(storeKey, JSON.stringify(all));
   } catch {}
 }
 
@@ -505,23 +526,49 @@ function buildLines(user, opts) {
 async function compose(sig, user, opts) {
   const img = await loadImg(sig), c = document.createElement('canvas');
   const lines = buildLines(user, opts);
-  const fs = Number(opts.fontSize) || 28;
-  const lineH = Math.round(fs * 1.3);
-  const sigAreaH = 220;
-  const padBottom = lines.length ? 12 : 0;
-  c.width = 600;
-  c.height = sigAreaH + lines.length * lineH + padBottom;
-  const g = c.getContext('2d'), k = Math.min(600 / img.width, (sigAreaH - 10) / img.height);
-  g.drawImage(img, (600 - img.width * k) / 2, (sigAreaH - img.height * k) / 2, img.width * k, img.height * k);
+  const fs = opts.matchKeywordSize
+    ? AUTO_MATCH_FONT_SIZE
+    : Math.max(16, Math.min(120, Number(opts.fontSize) || 28));
+  const fontStr = `${fs}px "Noto Sans Thai", sans-serif`;
+  const lineH = Math.round(fs * 1.32);
+  const padBottom = lines.length ? Math.max(12, Math.round(fs * 0.22)) : 0;
+
+  // คำนวณความกว้างให้พอดีกับข้อความโดยไม่บีบตัวอักษรแนวนอน
+  let cw = SIG_BASE_W;
   if (lines.length) {
-    g.font = `${fs}px sans-serif`;
+    const mg = c.getContext('2d');
+    if (mg) {
+      mg.font = fontStr;
+      const maxLineW = lines.reduce((m, text) => Math.max(m, mg.measureText(text).width), 0);
+      cw = Math.max(SIG_BASE_W, Math.ceil(maxLineW + 40));
+    }
+  }
+  const ch = SIG_AREA_H + lines.length * lineH + padBottom;
+  c.width = cw;
+  c.height = ch;
+
+  const g = c.getContext('2d');
+  const k = Math.min(SIG_BASE_W / img.width, (SIG_AREA_H - 10) / img.height);
+  g.drawImage(img, (cw - img.width * k) / 2, (SIG_AREA_H - img.height * k) / 2, img.width * k, img.height * k);
+  if (lines.length) {
+    g.font = fontStr;
     g.fillStyle = '#0b2a6f';
     g.textAlign = 'center';
+    g.textBaseline = 'alphabetic';
     lines.forEach((text, i) => {
-      g.fillText(text, 300, sigAreaH + fs + i * lineH - 4, 590);
+      g.fillText(text, cw / 2, SIG_AREA_H + fs + i * lineH - 4);
     });
   }
-  return { url: c.toDataURL('image/png'), aspect: c.width / c.height };
+  const aspect = cw / ch;
+  return {
+    url: c.toDataURL('image/png'),
+    aspect,
+    width: cw,
+    height: ch,
+    fontSize: fs,
+    sigAreaH: SIG_AREA_H,
+    lineCount: lines.length
+  };
 }
 
 function renderTextBoxPng(text, fontSize, boxW, boxH) {
@@ -1052,7 +1099,7 @@ function TransformBox({
               onPointerCancel={onEnd}
               onClick={e => e.stopPropagation()}
             >
-              <span className="w-3.5 h-3.5 rounded-full bg-teal-600 border-2 border-white shadow-sm block pointer-events-none" />
+              <span className="w-3.5 h-3.5 rounded-full bg-blue-800 border-2 border-white shadow-sm block pointer-events-none" />
             </button>
           ))}
         </div>
@@ -1101,7 +1148,7 @@ export default function Signer({
   const [sigList, setSigList] = useState(() => loadSavedSigList(user));
   const [sig, setSig] = useState(() => loadSavedSigList(user)[0] || null);
   const [pendingSig, setPendingSig] = useState(null);
-  const [presets, setPresets] = useState(() => loadPosPresets(folderId));
+  const [presets, setPresets] = useState(() => loadPosPresets(folderId, user?.username));
   const [opts, setOpts] = useState(() => loadOpts(user));
   const [optsSnapshot, setOptsSnapshot] = useState('');
   const [optsSaving, setOptsSaving] = useState(false);
@@ -1110,6 +1157,9 @@ export default function Signer({
   const [previewStamp, setPreviewStamp] = useState<string | undefined>();
   const [drawnDraft, setDrawnDraft] = useState(null);
   const [aspect, setAspect] = useState(2);
+  const [stampMeta, setStampMeta] = useState<any>(null);
+  const prevStampMetaRef = useRef<any>(null);
+  const [detectedKw, setDetectedKw] = useState<{ label: string; fontH: number } | null>(null);
   const [pad, setPad] = useState(false);
   const optsDirty = pad && optsSnapshot !== '' && JSON.stringify(opts) !== optsSnapshot;
   const box = file ? (boxes[file.id] || null) : null;
@@ -1126,6 +1176,25 @@ export default function Signer({
       return { ...prev, [file.id]: next };
     });
   };
+  useEffect(() => {
+    const nextList = loadSavedSigList(user);
+    setSigList(prev => {
+      if (prev.length === nextList.length && prev.every((v, i) => v === nextList[i])) return prev;
+      return nextList;
+    });
+    setSig(prev => {
+      if (prev && nextList.includes(prev)) return prev;
+      return nextList[0] || null;
+    });
+    setPendingSig(prev => {
+      if (prev && nextList.includes(prev)) return prev;
+      return nextList[0] || null;
+    });
+    if (!nextList.length) {
+      setStamp(undefined);
+      setBoxes({});
+    }
+  }, [user?.sig_image]);
   const placedBatchFiles = fileList.filter(f => boxes[f.id] && fileStatuses[f.id] !== 'saved');
   const [sigSelected, setSigSelected] = useState(false);
   const [activeTool, setActiveTool] = useState('sign'); // 'select' | 'sign' | 'text' | 'erase'
@@ -1272,7 +1341,7 @@ export default function Signer({
       .then(d => {
         if (!d || !Array.isArray(d.presets)) return;
         setPresets(d.presets);
-        cachePosPresets(folderId, d.presets);
+        cachePosPresets(folderId, d.presets, user?.username);
       })
       .catch(() => {});
     return () => {
@@ -1386,12 +1455,55 @@ export default function Signer({
   }, [pad]);
 
   useEffect(() => {
-    try { localStorage.setItem('sigOpts', JSON.stringify(opts)); } catch {}
+    try { localStorage.setItem(userKey('sigOpts', user?.username), JSON.stringify(opts)); } catch {}
     if (!sig) return;
+    let dead = false;
     compose(sig, user, opts).then(res => {
+      if (dead) return;
+      const prevMeta = prevStampMetaRef.current;
+      prevStampMetaRef.current = res;
       setStamp(res.url);
       setAspect(res.aspect);
+      setStampMeta(res);
+      // เมื่อปรับขนาดหรือข้อความใต้ลายเซ็น ให้คงความสูงส่วนลายเซ็นเดิมและปรับกรอบตามสัดส่วนใหม่
+      if (
+        prevMeta &&
+        (prevMeta.fontSize !== res.fontSize ||
+          prevMeta.lineCount !== res.lineCount ||
+          Math.abs(prevMeta.aspect - res.aspect) > 0.005)
+      ) {
+        setBoxes(prev => {
+          const keys = Object.keys(prev);
+          if (!keys.length) return prev;
+          const next = { ...prev };
+          for (const id of keys) {
+            const b = prev[id];
+            if (!b) continue;
+            const pageAspect = pageAspectsRef.current[b.page] || firstAspectRef.current || 0.707;
+            const sigHFrac = prevMeta.height > 0 ? prevMeta.sigAreaH / prevMeta.height : 1;
+            const oldSigH = b.h * sigHFrac;
+            let newH = oldSigH * (res.height / res.sigAreaH);
+            let newW = (newH * res.aspect) / pageAspect;
+            if (newW > 0.94) {
+              newW = 0.94;
+              newH = (newW * pageAspect) / res.aspect;
+            }
+            const centerX = b.x + b.w / 2;
+            const oldSigCenterY = b.y + oldSigH / 2;
+            const newSigH = newH * (res.sigAreaH / res.height);
+            next[id] = {
+              ...b,
+              w: +newW.toFixed(4),
+              h: +newH.toFixed(4),
+              x: +Math.max(0, Math.min(centerX - newW / 2, 1 - newW)).toFixed(4),
+              y: +Math.max(0, Math.min(oldSigCenterY - newSigH / 2, 0.98 - newH)).toFixed(4)
+            };
+          }
+          return next;
+        });
+      }
     });
+    return () => { dead = true; };
   }, [sig, opts]);
 
   useEffect(() => {
@@ -1413,26 +1525,37 @@ export default function Signer({
     const serialized = cleaned.length ? JSON.stringify(cleaned) : '';
     try {
       if (cleaned.length) {
-        localStorage.setItem('sigList', serialized);
-        localStorage.setItem('sig', cleaned[0]);
-        sessionStorage.setItem('sig', cleaned[0]);
+        localStorage.setItem(userKey('sigList', user?.username), serialized);
+        localStorage.setItem(userKey('sig', user?.username), cleaned[0]);
+        sessionStorage.setItem(userKey('sig', user?.username), cleaned[0]);
       } else {
-        localStorage.removeItem('sigList');
-        localStorage.removeItem('sig');
-        sessionStorage.removeItem('sig');
+        localStorage.removeItem(userKey('sigList', user?.username));
+        localStorage.removeItem(userKey('sig', user?.username));
+        sessionStorage.removeItem(userKey('sig', user?.username));
       }
     } catch {}
     setSigList(cleaned);
+    onUserUpdate?.({ sig_image: serialized });
     fetch('/api/user/profile', {
       method: 'PATCH',
       headers: { ...headers, 'content-type': 'application/json' },
       body: JSON.stringify({ sigImage: serialized })
     })
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        if (d?.ok) onUserUpdate?.({ sig_image: serialized });
+      .then(async r => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          setMsg(d.error || 'บันทึกลายเซ็นลงบัญชีไม่สำเร็จ');
+          setTimeout(() => setMsg(''), 2600);
+          return;
+        }
+        if (typeof d.sig_image === 'string') {
+          onUserUpdate?.({ sig_image: d.sig_image });
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        setMsg('บันทึกลายเซ็นลงบัญชีไม่สำเร็จ');
+        setTimeout(() => setMsg(''), 2600);
+      });
   };
 
   const keep = s => {
@@ -1454,8 +1577,8 @@ export default function Signer({
     if (!s) return;
     setSig(s);
     try {
-      localStorage.setItem('sig', s);
-      sessionStorage.setItem('sig', s);
+      localStorage.setItem(userKey('sig', user?.username), s);
+      sessionStorage.setItem(userKey('sig', user?.username), s);
     } catch {}
     setPad(false);
     setMsg('เลือกลายเซ็นแล้ว');
@@ -1554,7 +1677,7 @@ export default function Signer({
 
   const resetOpts = () => {
     setResetOptsConfirmOpen(false);
-    localStorage.removeItem('sigOpts');
+    localStorage.removeItem(userKey('sigOpts', user?.username));
     setOpts(DEFAULT_OPTS);
     setOptsMsg('ล้างค่าเรียบร้อย (กด "บันทึกลง DB" เพื่ออัปเดตฐานข้อมูล)');
   };
@@ -1780,18 +1903,18 @@ export default function Signer({
   const persistAutoKeywords = nextList => {
     const cleaned = nextList.length ? nextList : DEFAULT_AUTO_KEYWORDS;
     setAutoKeywords(cleaned);
-    try { localStorage.setItem(AUTO_KW_KEY, JSON.stringify(cleaned)); } catch {}
+    try { localStorage.setItem(userKey(AUTO_KW_KEY, user?.username), JSON.stringify(cleaned)); } catch {}
     const nextActive = cleaned.includes(autoKeyword) ? autoKeyword : cleaned[0];
     if (nextActive !== autoKeyword) {
       setAutoKeyword(nextActive);
-      try { localStorage.setItem(AUTO_KW_ACTIVE_KEY, nextActive); } catch {}
+      try { localStorage.setItem(userKey(AUTO_KW_ACTIVE_KEY, user?.username), nextActive); } catch {}
     }
     syncAutoKeywordsToDb(cleaned, nextActive);
   };
 
   const selectAutoKeyword = kw => {
     setAutoKeyword(kw);
-    try { localStorage.setItem(AUTO_KW_ACTIVE_KEY, kw); } catch {}
+    try { localStorage.setItem(userKey(AUTO_KW_ACTIVE_KEY, user?.username), kw); } catch {}
     syncAutoKeywordsToDb(autoKeywords, kw);
   };
 
@@ -1844,18 +1967,20 @@ export default function Signer({
     if (!doc) return;
     setAutoPlacing(true);
     try {
-      const pos = await findKeywordPosition(doc, kw, aspect || 2);
+      const pos = await findKeywordPosition(doc, kw, aspect || 2, stampMeta);
       if (!pos) {
         setMsg(`ไม่พบข้อความ "${kw}" ในเอกสารนี้`);
         setTimeout(() => setMsg(''), 2600);
         return;
       }
-      const { label, ...boxPos } = pos;
+      const { label, matchedFontH, ...boxPos } = pos;
+      if (matchedFontH) setDetectedKw({ label, fontH: matchedFontH });
       setBox(boxPos);
       setSigSelected(true);
       setActiveTool('select');
-      setMsg(`วางอัตโนมัติตรง "${label}" แล้ว (หน้า ${pos.page + 1})`);
-      setTimeout(() => setMsg(''), 2200);
+      const sizeNote = opts.matchKeywordSize && matchedFontH ? ` · ขนาดอักษร ${Math.round(matchedFontH)}pt` : '';
+      setMsg(`วางอัตโนมัติตรง "${label}" แล้ว (หน้า ${pos.page + 1}${sizeNote})`);
+      setTimeout(() => setMsg(''), 2400);
     } catch {
       setMsg(`ค้นหาข้อความ "${kw}" ไม่สำเร็จ`);
       setTimeout(() => setMsg(''), 2400);
@@ -1885,9 +2010,11 @@ export default function Signer({
         setMsg(`กำลังค้นหา "${kw}" (${i + 1}/${targets.length})…`);
         try {
           const loaded = await loadFileDoc(f);
-          const pos = await findKeywordPosition(loaded, kw, aspect || 2);
+          const pos = await findKeywordPosition(loaded, kw, aspect || 2, stampMeta);
           if (pos) {
-            const { label, ...boxPos } = pos;
+            const { label, matchedFontH, ...boxPos } = pos;
+            if (matchedFontH && f.id === file?.id) setDetectedKw({ label, fontH: matchedFontH });
+            else if (matchedFontH && !detectedKw) setDetectedKw({ label, fontH: matchedFontH });
             nextBoxes[f.id] = boxPos;
             matched++;
           } else {
@@ -2042,7 +2169,7 @@ export default function Signer({
         }
 
         if (okCount > 0 && firstBox) {
-          const nextPresets = savePosPreset(folderId, firstBox);
+          const nextPresets = savePosPreset(folderId, firstBox, user?.username);
           fetch('/api/positions', {
             method: 'PUT',
             headers: { ...headers, 'content-type': 'application/json' },
@@ -2069,7 +2196,7 @@ export default function Signer({
           textBoxes: textPayload
         });
         if (box && stamp) {
-          const nextPresets = savePosPreset(folderId, box);
+          const nextPresets = savePosPreset(folderId, box, user?.username);
           fetch('/api/positions', {
             method: 'PUT',
             headers: { ...headers, 'content-type': 'application/json' },
@@ -2091,7 +2218,7 @@ export default function Signer({
       if (!r.ok) throw new Error(d.error);
       lockedIdsRef.current.delete(file.id);
       if (box && stamp) {
-        const nextPresets = savePosPreset(folderId, box);
+        const nextPresets = savePosPreset(folderId, box, user?.username);
         fetch('/api/positions', {
           method: 'PUT',
           headers: { ...headers, 'content-type': 'application/json' },
@@ -2182,7 +2309,7 @@ export default function Signer({
                   </span>
                 )}
                 {file?.roles?.length > 0 && (
-                  <span className="hidden md:inline-flex items-center rounded bg-teal-50 border border-teal-200/70 px-1 py-0 text-[9px] font-medium text-teal-800 whitespace-nowrap leading-[13px]">
+                  <span className="hidden md:inline-flex items-center rounded bg-blue-50 border border-blue-200/70 px-1 py-0 text-[9px] font-medium text-blue-950 whitespace-nowrap leading-[13px]">
                     {([...new Set(file.roles)] as string[]).map(r => ROLES[r] + 'เซ็นแล้ว').join(', ')}
                   </span>
                 )}
@@ -2194,23 +2321,21 @@ export default function Signer({
           <div className="flex items-center bg-slate-100/90 border border-slate-200/70 rounded-lg p-0.5 shrink-0 h-8">
             <button
               type="button"
-              className="w-6 sm:w-auto sm:px-1.5 h-full rounded-md hover:bg-white active:scale-95 text-slate-700 hover:text-teal-800 inline-flex items-center justify-center gap-1 text-[11px] font-medium"
+              className="w-7 h-full rounded-md hover:bg-white active:scale-95 text-slate-700 hover:text-blue-950 grid place-items-center"
               aria-label="กว้างเต็มจอ"
               title="กว้างเต็มจอ"
               onClick={fitWidth}
             >
               <FitWidthIcon />
-              <span className="hidden xl:inline">กว้าง</span>
             </button>
             <button
               type="button"
-              className="w-6 sm:w-auto sm:px-1.5 h-full rounded-md hover:bg-white active:scale-95 text-slate-700 hover:text-teal-800 inline-flex items-center justify-center gap-1 text-[11px] font-medium"
+              className="w-7 h-full rounded-md hover:bg-white active:scale-95 text-slate-700 hover:text-blue-950 grid place-items-center"
               aria-label="สูงเต็มจอ"
               title="สูงเต็มจอ"
               onClick={fitHeight}
             >
               <FitHeightIcon />
-              <span className="hidden xl:inline">สูง</span>
             </button>
             <span className="w-px h-4 bg-slate-200 mx-0.5 shrink-0" aria-hidden="true" />
             <button
@@ -2224,7 +2349,7 @@ export default function Signer({
             </button>
             <button
               type="button"
-              className="text-[11px] font-semibold text-slate-700 hover:text-teal-800 w-10 h-full rounded-md hover:bg-white/70 text-center tabular-nums"
+              className="text-[11px] font-semibold text-slate-700 hover:text-blue-950 w-10 h-full rounded-md hover:bg-white/70 text-center tabular-nums"
               title="รีเซ็ตขนาดพอดีจอ (100%)"
               onClick={() => setZoom(1)}
             >
@@ -2250,71 +2375,71 @@ export default function Signer({
                 <button
                   type="button"
                   title="เครื่องมือเลือก/ย้าย (Move Tool)"
+                  aria-label="เลือก/ย้าย"
                   onClick={() => { setSelectedRectId(null); setActiveTool('select'); }}
-                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 h-full text-[11px] font-medium transition-all whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center rounded-md sm:w-8 h-full transition-all ${
                     activeTool === 'select'
-                      ? 'bg-teal-700 text-white shadow-sm'
+                      ? 'bg-blue-900 text-white shadow-sm'
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   <PointerIcon />
-                  <span className="xl:inline sm:hidden">เลือก</span>
                 </button>
 
                 <button
                   type="button"
                   title="วางลายเซ็น"
+                  aria-label="วางลายเซ็น"
                   onClick={() => { setSelectedTextId(null); setSelectedRectId(null); setActiveTool('sign'); }}
-                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 h-full text-[11px] font-medium transition-all whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center rounded-md sm:w-8 h-full transition-all ${
                     activeTool === 'sign'
-                      ? 'bg-teal-700 text-white shadow-sm'
+                      ? 'bg-blue-900 text-white shadow-sm'
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
-                  <PenIcon />
-                  <span className="xl:inline sm:hidden">วางเซ็น</span>
+                  <SignatureIcon />
                 </button>
 
                 <button
                   type="button"
                   title="กล่องข้อความ"
+                  aria-label="กล่องข้อความ"
                   onClick={() => { setSelectedRectId(null); setActiveTool('text'); }}
-                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 h-full text-[11px] font-medium transition-all whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center rounded-md sm:w-8 h-full transition-all ${
                     activeTool === 'text'
-                      ? 'bg-teal-700 text-white shadow-sm'
+                      ? 'bg-blue-900 text-white shadow-sm'
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   <TypeIcon />
-                  <span className="xl:inline sm:hidden">ข้อความ</span>
                 </button>
 
                 <button
                   type="button"
                   title="กล่องสี่เหลี่ยม"
+                  aria-label="กล่องสี่เหลี่ยม"
                   onClick={() => { setSelectedTextId(null); setActiveTool('rect'); }}
-                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 h-full text-[11px] font-medium transition-all whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center rounded-md sm:w-8 h-full transition-all ${
                     activeTool === 'rect'
-                      ? 'bg-teal-700 text-white shadow-sm'
+                      ? 'bg-blue-900 text-white shadow-sm'
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   <RectIcon />
-                  <span className="xl:inline sm:hidden">กรอบ</span>
                 </button>
 
                 <button
                   type="button"
                   title="ยางลบสีขาว"
+                  aria-label="ยางลบสีขาว"
                   onClick={() => { setSelectedTextId(null); setSelectedRectId(null); setActiveTool('erase'); }}
-                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 h-full text-[11px] font-medium transition-all whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center rounded-md sm:w-8 h-full transition-all ${
                     activeTool === 'erase'
-                      ? 'bg-teal-700 text-white shadow-sm'
+                      ? 'bg-blue-900 text-white shadow-sm'
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   <EraserIcon />
-                  <span className="xl:inline sm:hidden">ยางลบ</span>
                 </button>
               </div>
 
@@ -2347,19 +2472,19 @@ export default function Signer({
                     onConfirm: () => autoPlacePcqiAll()
                   });
                 }}
-                className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white px-2 h-8 text-[11px] font-semibold whitespace-nowrap shadow-sm disabled:opacity-40"
+                className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white px-2.5 h-8 text-[11px] font-semibold whitespace-nowrap shadow-sm disabled:opacity-40"
                 title={`ค้นหา "${autoKeyword}" และวางลายเซ็นอัตโนมัติทุกไฟล์ที่ยังไม่บันทึก`}
               >
                 <TargetIcon />
                 <span>{autoPlacing ? 'กำลังวาง…' : 'วางทุกไฟล์'}</span>
               </button>
             )}
-            <div className="shrink-0 inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden h-8">
+            <div className="shrink-0 inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50/70 overflow-hidden h-8">
               <button
                 type="button"
                 disabled={!doc || busy || autoPlacing}
                 onClick={() => autoPlacePcqi()}
-                className="inline-flex items-center gap-1 hover:bg-slate-50 text-slate-800 px-2 h-full text-[11px] font-medium whitespace-nowrap disabled:opacity-40 max-w-[120px]"
+                className="inline-flex items-center gap-1 hover:bg-indigo-100/80 text-indigo-900 px-2 h-full text-[11px] font-semibold whitespace-nowrap disabled:opacity-40 max-w-[120px]"
                 title={`ค้นหาข้อความ "${autoKeyword}" แล้ววางลายเซ็นในไฟล์นี้`}
               >
                 <span className="truncate">วาง: {autoKeyword}</span>
@@ -2367,7 +2492,7 @@ export default function Signer({
               <button
                 type="button"
                 onClick={() => setKeywordModalOpen(true)}
-                className="px-1.5 h-full border-l border-slate-200 hover:bg-slate-50 text-teal-700 text-[11px] font-medium whitespace-nowrap"
+                className="px-1.5 h-full border-l border-indigo-200 bg-white/70 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium whitespace-nowrap"
                 title="เลือกหรือเพิ่มคำที่ต้องการค้นหา"
               >
                 เปลี่ยน
@@ -2392,7 +2517,7 @@ export default function Signer({
 
             <button
               type="button"
-              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-700 font-medium px-2.5 h-8 text-[11px] whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 active:scale-[0.98] text-amber-900 font-semibold px-2.5 h-8 text-[11px] whitespace-nowrap transition-colors"
               onClick={() => {
                 setPendingSig(sig);
                 setOptsMsg('');
@@ -2409,7 +2534,7 @@ export default function Signer({
 
             <button
               type="button"
-              className="inline-flex items-center justify-center gap-1 rounded-lg bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white font-semibold px-3.5 h-8 text-[11px] shadow-sm whitespace-nowrap disabled:opacity-35 transition-colors"
+              className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold px-3.5 h-8 text-[11px] shadow-sm whitespace-nowrap disabled:opacity-35 transition-colors"
               disabled={!canSave || busy}
               onClick={() => setSaveConfirmOpen(true)}
               title="บันทึก"
@@ -2426,7 +2551,7 @@ export default function Signer({
               <button
                 type="button"
                 onClick={onPickDrive}
-                className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white px-2.5 h-7 text-[11px] font-semibold whitespace-nowrap shadow-sm"
+                className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-blue-700 hover:bg-blue-800 text-white px-2.5 h-7 text-[11px] font-semibold whitespace-nowrap shadow-sm"
               >
                 เลือกจาก Drive
               </button>
@@ -2458,9 +2583,9 @@ export default function Signer({
                   title={f.name}
                   className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 h-7 text-[11px] font-medium transition-colors ${
                     active
-                      ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                      ? 'bg-blue-900 text-white border-blue-900 shadow-sm'
                       : st === 'saved'
-                        ? 'bg-teal-50 text-teal-800 border-teal-200'
+                        ? 'bg-blue-50 text-blue-950 border-blue-200'
                         : st === 'error'
                           ? 'bg-rose-50 text-rose-700 border-rose-200'
                           : hasB
@@ -2484,7 +2609,7 @@ export default function Signer({
           <p role="status" className={`pointer-events-auto text-[11px] sm:text-xs font-medium rounded-full px-3 py-1 shadow-md backdrop-blur-md border ${
             msg?.includes('ไม่')
               ? 'bg-rose-50/95 text-rose-700 border-rose-200'
-              : 'bg-teal-900/90 text-white border-teal-800'
+              : 'bg-blue-950/90 text-white border-blue-950'
           }`}>
             {msg || (
               activeTool === 'select'
@@ -2505,7 +2630,7 @@ export default function Signer({
             <div className="px-2.5 py-2 border-b border-slate-100 space-y-1.5 shrink-0">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-800">ไฟล์ที่เลือก ({fileList.length})</span>
-                <span className="text-[10px] font-medium text-teal-700 bg-teal-50 border border-teal-200/70 rounded-md px-1.5 py-0.5 tabular-nums">
+                <span className="text-[10px] font-medium text-blue-900 bg-blue-50 border border-blue-200/70 rounded-md px-1.5 py-0.5 tabular-nums">
                   วาง {placedBatchFiles.length}
                 </span>
               </div>
@@ -2515,7 +2640,7 @@ export default function Signer({
                     <button
                       type="button"
                       onClick={onPickDrive}
-                      className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white h-8 px-2 text-[11px] font-semibold whitespace-nowrap shadow-sm"
+                      className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-blue-700 hover:bg-blue-800 text-white h-8 px-2 text-[11px] font-semibold whitespace-nowrap shadow-sm"
                       title="เลือกไฟล์จาก Google Drive"
                     >
                       เลือกจาก Drive
@@ -2540,7 +2665,7 @@ export default function Signer({
                   </span>
                   <div className="flex items-center gap-1.5">
                     {readyBatchCount < fileList.length && (
-                      <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-teal-200 border-t-teal-600 animate-spin" />
+                      <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-blue-200 border-t-blue-800 animate-spin" />
                     )}
                     {onClearFiles && (
                       <button
@@ -2576,9 +2701,9 @@ export default function Signer({
                     key={f.id}
                     className={`w-full rounded-lg border flex items-center gap-1 pr-1 transition-colors ${
                       active
-                        ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                        ? 'bg-blue-900 text-white border-blue-900 shadow-sm'
                         : st === 'saved'
-                          ? 'bg-teal-50/70 text-teal-900 border-teal-200 hover:bg-teal-50'
+                          ? 'bg-blue-50/70 text-blue-950 border-blue-200 hover:bg-blue-50'
                           : st === 'error'
                             ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100/70'
                             : hasB
@@ -2599,13 +2724,13 @@ export default function Signer({
                       </span>
                       <span className="flex-1 min-w-0 text-[11px] font-medium truncate">{f.name}</span>
                       {st === 'saved' ? (
-                        <span className={`text-xs font-bold shrink-0 ${active ? 'text-white' : 'text-teal-700'}`}>✓</span>
+                        <span className={`text-xs font-bold shrink-0 ${active ? 'text-white' : 'text-blue-900'}`}>✓</span>
                       ) : st === 'error' ? (
                         <span className={`text-xs font-bold shrink-0 ${active ? 'text-amber-200' : 'text-rose-600'}`}>!</span>
                       ) : hasB ? (
-                        <span className={`text-[10px] shrink-0 ${active ? 'text-teal-200' : 'text-emerald-600'}`}>●</span>
+                        <span className={`text-[10px] shrink-0 ${active ? 'text-blue-200' : 'text-emerald-600'}`}>●</span>
                       ) : !isReady ? (
-                        <span className={`w-2.5 h-2.5 shrink-0 rounded-full border-[1.5px] animate-spin ${active ? 'border-white/30 border-t-white' : 'border-slate-200 border-t-teal-600'}`} />
+                        <span className={`w-2.5 h-2.5 shrink-0 rounded-full border-[1.5px] animate-spin ${active ? 'border-white/30 border-t-white' : 'border-slate-200 border-t-blue-800'}`} />
                       ) : null}
                     </button>
                     {onRemoveFile && (
@@ -2644,10 +2769,10 @@ export default function Signer({
               onImportFiles(e.dataTransfer?.files);
             }}
             className={`max-w-sm mx-auto mt-14 sm:mt-24 rounded-2xl border-2 border-dashed p-8 text-center space-y-2 transition-all ${
-              dragOver ? 'border-teal-500 bg-teal-50/80 scale-[0.99]' : 'border-slate-200 bg-white/80'
+              dragOver ? 'border-blue-600 bg-blue-50/80 scale-[0.99]' : 'border-slate-200 bg-white/80'
             }`}
           >
-            <div className="w-11 h-11 mx-auto rounded-2xl bg-teal-50 text-teal-700 border border-teal-100 grid place-items-center">
+            <div className="w-11 h-11 mx-auto rounded-2xl bg-blue-50 text-blue-900 border border-blue-100 grid place-items-center">
               <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M14 3v5h5M9 13h6M9 17h4" />
@@ -2663,7 +2788,7 @@ export default function Signer({
         )}
         {file && !doc && !msg?.includes('ไม่') && (
           <div className="max-w-xs mx-auto mt-16 rounded-2xl bg-white border border-slate-200/80 shadow-md p-6 text-center space-y-3">
-            <div className="w-9 h-9 mx-auto rounded-full border-[3px] border-teal-100 border-t-teal-700 animate-spin" />
+            <div className="w-9 h-9 mx-auto rounded-full border-[3px] border-blue-100 border-t-blue-900 animate-spin" />
             <div>
               <p className="text-sm font-semibold text-slate-800">กำลังเปิดเอกสาร…</p>
               <p className="text-xs text-slate-500 mt-1 truncate">{file.name}</p>
@@ -2710,7 +2835,7 @@ export default function Signer({
                       disabled={activeTool === 'erase'}
                       className={
                         isSel
-                          ? 'border-dashed border-teal-600 bg-white/85'
+                          ? 'border-dashed border-blue-800 bg-white/85'
                           : 'border-transparent hover:border-slate-300/80 bg-transparent'
                       }
                       onSelect={() => {
@@ -2743,7 +2868,7 @@ export default function Signer({
                       minH={20}
                       selected={isSel}
                       disabled={activeTool === 'erase'}
-                      className={isSel ? 'border-dashed border-teal-600 bg-transparent' : 'border-transparent bg-transparent'}
+                      className={isSel ? 'border-dashed border-blue-800 bg-transparent' : 'border-transparent bg-transparent'}
                       onSelect={() => {
                         setSelectedTextId(null);
                         setSigSelected(false);
@@ -2778,8 +2903,8 @@ export default function Signer({
                     disabled={activeTool === 'erase'}
                     className={
                       sigSelected && (activeTool === 'sign' || activeTool === 'select')
-                        ? 'border-dashed border-teal-600 bg-teal-50/15'
-                        : 'border-transparent hover:border-teal-300/70'
+                        ? 'border-dashed border-blue-800 bg-blue-50/15'
+                        : 'border-transparent hover:border-blue-300/70'
                     }
                     onSelect={() => {
                       setSelectedTextId(null);
@@ -2815,7 +2940,7 @@ export default function Signer({
                     onClick={() => setBrushSize(Number(sz))}
                     className={`rounded-xl border px-2.5 h-9 text-xs font-medium whitespace-nowrap ${
                       brushSize === sz
-                        ? 'bg-teal-50 border-teal-400 text-teal-900'
+                        ? 'bg-blue-50 border-blue-500 text-blue-950'
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -2850,7 +2975,7 @@ export default function Signer({
                 <button
                   type="button"
                   onClick={() => setActiveTool('sign')}
-                  className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white px-2.5 h-9 text-xs font-medium whitespace-nowrap"
+                  className="rounded-xl bg-blue-900 hover:bg-blue-950 text-white px-2.5 h-9 text-xs font-medium whitespace-nowrap"
                 >
                   เสร็จ
                 </button>
@@ -2859,7 +2984,7 @@ export default function Signer({
               <>
                 <input
                   autoFocus
-                  className="w-36 sm:w-52 rounded-xl border border-slate-200 bg-slate-50 px-2.5 h-9 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
+                  className="w-36 sm:w-52 rounded-xl border border-slate-200 bg-slate-50 px-2.5 h-9 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/25 focus:border-blue-800"
                   placeholder="พิมพ์ข้อความ…"
                   value={selectedText.text}
                   onChange={e => updateTextBox(selectedText.id, { text: e.target.value })}
@@ -2891,7 +3016,7 @@ export default function Signer({
                 <button
                   type="button"
                   onClick={() => setSelectedTextId(null)}
-                  className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white px-2.5 h-9 text-xs font-medium whitespace-nowrap"
+                  className="rounded-xl bg-blue-900 hover:bg-blue-950 text-white px-2.5 h-9 text-xs font-medium whitespace-nowrap"
                 >
                   เสร็จ
                 </button>
@@ -2921,7 +3046,7 @@ export default function Signer({
                         onClick={() => applyStyle({ fillColor: 'transparent' })}
                         title="พื้นหลังโปร่งใส"
                         className={`w-5 h-5 rounded-full border text-[9px] leading-none grid place-items-center bg-slate-50 text-rose-500 ${
-                          !curRect.fillColor || curRect.fillColor === 'transparent' ? 'ring-2 ring-teal-600 ring-offset-1 border-teal-500' : 'border-slate-300'
+                          !curRect.fillColor || curRect.fillColor === 'transparent' ? 'ring-2 ring-blue-800 ring-offset-1 border-blue-600' : 'border-slate-300'
                         }`}
                       >
                         ×
@@ -2933,7 +3058,7 @@ export default function Signer({
                           onClick={() => applyStyle({ fillColor: c })}
                           title={`พื้นสี ${c}`}
                           className={`w-5 h-5 rounded-full border ${
-                            curRect.fillColor === c ? 'ring-2 ring-teal-600 ring-offset-1 border-teal-500' : 'border-slate-300'
+                            curRect.fillColor === c ? 'ring-2 ring-blue-800 ring-offset-1 border-blue-600' : 'border-slate-300'
                           }`}
                           style={{ backgroundColor: c }}
                         />
@@ -2954,7 +3079,7 @@ export default function Signer({
                         onClick={() => applyStyle({ borderColor: 'transparent', strokeWidth: 0 })}
                         title="ไม่มีเส้นขอบ"
                         className={`w-5 h-5 rounded-full border text-[9px] leading-none grid place-items-center bg-slate-50 text-rose-500 ${
-                          !curRect.borderColor || curRect.borderColor === 'transparent' || !curRect.strokeWidth ? 'ring-2 ring-teal-600 ring-offset-1 border-teal-500' : 'border-slate-300'
+                          !curRect.borderColor || curRect.borderColor === 'transparent' || !curRect.strokeWidth ? 'ring-2 ring-blue-800 ring-offset-1 border-blue-600' : 'border-slate-300'
                         }`}
                       >
                         ×
@@ -2966,7 +3091,7 @@ export default function Signer({
                           onClick={() => applyStyle({ borderColor: c, strokeWidth: curRect.strokeWidth > 0 ? curRect.strokeWidth : 2 })}
                           title={`เส้นสี ${c}`}
                           className={`w-5 h-5 rounded-full border ${
-                            curRect.borderColor === c && (curRect.strokeWidth ?? 0) > 0 ? 'ring-2 ring-teal-600 ring-offset-1 border-teal-500' : 'border-slate-300'
+                            curRect.borderColor === c && (curRect.strokeWidth ?? 0) > 0 ? 'ring-2 ring-blue-800 ring-offset-1 border-blue-600' : 'border-slate-300'
                           }`}
                           style={{ backgroundColor: c }}
                         />
@@ -3011,7 +3136,7 @@ export default function Signer({
                         setSelectedRectId(null);
                         if (activeTool === 'rect') setActiveTool('select');
                       }}
-                      className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white px-2.5 h-8 text-xs font-medium whitespace-nowrap"
+                      className="rounded-xl bg-blue-900 hover:bg-blue-950 text-white px-2.5 h-8 text-xs font-medium whitespace-nowrap"
                     >
                       เสร็จ
                     </button>
@@ -3026,7 +3151,7 @@ export default function Signer({
       {saveProgress && (
         <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm grid place-items-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 w-full max-w-sm space-y-4 text-center">
-            <div className="w-11 h-11 mx-auto rounded-full border-[3.5px] border-teal-100 border-t-teal-700 animate-spin" />
+            <div className="w-11 h-11 mx-auto rounded-full border-[3.5px] border-blue-100 border-t-blue-900 animate-spin" />
             <div className="space-y-1">
               <h2 className="font-bold text-base text-slate-900">
                 กำลังบันทึกเอกสาร ({saveProgress.done}/{saveProgress.total})
@@ -3040,12 +3165,12 @@ export default function Signer({
             <div className="space-y-1.5">
               <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
                 <div
-                  className="h-full bg-teal-600 rounded-full transition-all duration-200"
+                  className="h-full bg-blue-800 rounded-full transition-all duration-200"
                   style={{ width: `${saveProgress.total ? Math.round((saveProgress.done / saveProgress.total) * 100) : 0}%` }}
                 />
               </div>
               <div className="flex items-center justify-between text-[11px] font-medium tabular-nums">
-                <span className="text-teal-700">สำเร็จ {saveProgress.ok}</span>
+                <span className="text-blue-900">สำเร็จ {saveProgress.ok}</span>
                 <span className="text-slate-600">
                   {saveProgress.total ? Math.round((saveProgress.done / saveProgress.total) * 100) : 0}%
                 </span>
@@ -3217,7 +3342,7 @@ export default function Signer({
       {saveConfirmOpen && (
         <div className={modalWrap}>
           <div className={modalCard}>
-            <h2 className="font-bold text-base text-teal-900">
+            <h2 className="font-bold text-base text-blue-950">
               {box && stamp ? 'ยืนยันบันทึกลายเซ็น' : 'ยืนยันบันทึกการแก้ไข PDF'}
             </h2>
             <p className="text-xs text-slate-600 break-all">{file?.name || ''}</p>
@@ -3247,7 +3372,7 @@ export default function Signer({
         <div className={modalWrap}>
           <div className={modalCard}>
             <h2 className="font-bold text-base text-slate-900">สรุปผลการบันทึก</h2>
-            <p className="text-xs text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5 font-medium">
+            <p className="text-xs text-blue-950 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5 font-medium">
               สำเร็จ {batchResult.okCount} ไฟล์ · ไม่สำเร็จ {batchResult.failList.length} ไฟล์
             </p>
             <div className="max-h-40 overflow-y-auto thin-scroll space-y-1">
@@ -3371,8 +3496,8 @@ export default function Signer({
                             title={`กดเพื่อวาดลายเซ็นใหม่ในช่องที่ ${idx + 1}`}
                             className={`relative h-12 rounded-xl border border-dashed grid place-items-center text-[10px] font-medium transition-all overflow-hidden p-1 ${
                               active
-                                ? 'border-teal-600 ring-2 ring-teal-600/20 bg-teal-50/60 text-teal-800'
-                                : 'border-slate-300 bg-slate-50/70 text-slate-400 hover:border-teal-400 hover:text-teal-700 hover:bg-teal-50/30'
+                                ? 'border-blue-800 ring-2 ring-blue-800/20 bg-blue-50/60 text-blue-950'
+                                : 'border-slate-300 bg-slate-50/70 text-slate-400 hover:border-blue-500 hover:text-blue-900 hover:bg-blue-50/30'
                             }`}
                           >
                             {drawnDraft && idx === sigList.length ? (
@@ -3387,7 +3512,7 @@ export default function Signer({
                         <div
                           key={idx}
                           className={`relative h-12 rounded-xl border bg-white p-1 transition-all ${
-                            active ? 'border-teal-600 ring-2 ring-teal-600/20' : 'border-slate-200 hover:border-teal-300'
+                            active ? 'border-blue-800 ring-2 ring-blue-800/20' : 'border-slate-200 hover:border-blue-300'
                           }`}
                         >
                           <button
@@ -3436,11 +3561,11 @@ export default function Signer({
                       sigList.length >= 3
                         ? 'opacity-40 pointer-events-none border-slate-200'
                         : pendingSig === null
-                          ? 'border-teal-500 ring-2 ring-teal-600/15'
+                          ? 'border-blue-600 ring-2 ring-blue-800/15'
                           : 'border-slate-200'
                     }`}
                   >
-                    <SignatureCanvas
+                    <SignaturePadCanvas
                       ref={canvas}
                       penColor="#0b2a6f"
                       onEnd={() => {
@@ -3484,7 +3609,7 @@ export default function Signer({
 
                 <div className="space-y-1.5 text-xs sm:text-[13px] text-slate-700">
                   <label className="flex items-center gap-2 py-0.5 cursor-pointer">
-                    <input type="checkbox" className="accent-teal-700 w-4 h-4" checked={opts.showName} onChange={e => setOpts({ ...opts, showName: e.target.checked })} />
+                    <input type="checkbox" className="accent-blue-900 w-4 h-4" checked={opts.showName} onChange={e => setOpts({ ...opts, showName: e.target.checked })} />
                     แสดงชื่อ-นามสกุล
                   </label>
                   <div className={`pl-6 space-y-1.5 pb-0.5 transition-opacity ${opts.showName ? 'opacity-100' : 'opacity-40 pointer-events-none'}`}>
@@ -3493,48 +3618,138 @@ export default function Signer({
                       <input className={fieldCls + ' h-8 text-xs'} disabled={!opts.showName} placeholder="นามสกุล" value={opts.lastName} onChange={e => setOpts({ ...opts, lastName: e.target.value })} />
                     </div>
                     <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer h-5">
-                      <input type="checkbox" disabled={!opts.showName} className="accent-teal-700 w-3.5 h-3.5 shrink-0" checked={opts.nameParens} onChange={e => setOpts({ ...opts, nameParens: e.target.checked })} />
+                      <input type="checkbox" disabled={!opts.showName} className="accent-blue-900 w-3.5 h-3.5 shrink-0" checked={opts.nameParens} onChange={e => setOpts({ ...opts, nameParens: e.target.checked })} />
                       <span className="truncate">ใส่วงเล็บ → ({fullNamePreview})</span>
                     </label>
                   </div>
                   <label className="flex items-center gap-2 py-0.5 cursor-pointer">
-                    <input type="checkbox" className="accent-teal-700 w-4 h-4" checked={opts.showRole} onChange={e => setOpts({ ...opts, showRole: e.target.checked })} />
+                    <input type="checkbox" className="accent-blue-900 w-4 h-4" checked={opts.showRole} onChange={e => setOpts({ ...opts, showRole: e.target.checked })} />
                     แสดงบทบาท ({ROLES[user.role]})
                   </label>
                   <label className="flex items-center gap-2 py-0.5 cursor-pointer">
-                    <input type="checkbox" className="accent-teal-700 w-4 h-4" checked={opts.showDate} onChange={e => setOpts({ ...opts, showDate: e.target.checked })} />
+                    <input type="checkbox" className="accent-blue-900 w-4 h-4" checked={opts.showDate} onChange={e => setOpts({ ...opts, showDate: e.target.checked })} />
                     แสดงวันที่
                   </label>
                   <label className={`flex items-center gap-2 text-[11px] text-slate-600 pl-6 h-5 transition-opacity ${opts.showDate ? 'opacity-100 cursor-pointer' : 'opacity-40 pointer-events-none'}`}>
-                    <input type="checkbox" disabled={!opts.showDate} className="accent-teal-700 w-3.5 h-3.5 shrink-0" checked={opts.beYear} onChange={e => setOpts({ ...opts, beYear: e.target.checked })} />
+                    <input type="checkbox" disabled={!opts.showDate} className="accent-blue-900 w-3.5 h-3.5 shrink-0" checked={opts.beYear} onChange={e => setOpts({ ...opts, beYear: e.target.checked })} />
                     ใช้ปี พ.ศ. (ไม่ติ๊ก = ค.ศ.)
                   </label>
                   <label className="flex items-center gap-2 py-0.5 cursor-pointer">
-                    <input type="checkbox" className="accent-teal-700 w-4 h-4" checked={opts.showTime} onChange={e => setOpts({ ...opts, showTime: e.target.checked })} />
+                    <input type="checkbox" className="accent-blue-900 w-4 h-4" checked={opts.showTime} onChange={e => setOpts({ ...opts, showTime: e.target.checked })} />
                     แสดงเวลา (เช่น 15:10 น.)
                   </label>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  <label className="col-span-2 block text-[11px] text-slate-600">
+                <div className="space-y-2 pt-1">
+                  <label className="block text-[11px] text-slate-600">
                     ข้อความเพิ่มเติม
                     <input className={fieldCls + ' mt-1 h-8 text-xs'} placeholder="เช่น ผู้ตรวจสอบ" value={opts.extraText} onChange={e => setOpts({ ...opts, extraText: e.target.value })} />
                   </label>
-                  <label className="block text-[11px] text-slate-600">
-                    ขนาดอักษร
-                    <select className={fieldCls + ' mt-1 h-8 text-xs px-2'} value={opts.fontSize} onChange={e => setOpts({ ...opts, fontSize: Number(e.target.value) })}>
-                      <option value={22}>เล็ก</option>
-                      <option value={28}>กลาง</option>
-                      <option value={34}>ใหญ่</option>
-                    </select>
-                  </label>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700">ขนาดอักษรใต้ลายเซ็น</span>
+                      <span className={`text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md ${
+                        opts.matchKeywordSize
+                          ? 'bg-indigo-100 text-indigo-800'
+                          : 'bg-white border border-slate-200 text-blue-950'
+                      }`}>
+                        {opts.matchKeywordSize ? `อัตโนมัติ (${AUTO_MATCH_FONT_SIZE}px)` : `${opts.fontSize}px`}
+                      </span>
+                    </div>
+
+                    <label className="flex items-start gap-2 text-[11px] text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="accent-indigo-600 w-3.5 h-3.5 mt-0.5 shrink-0"
+                        checked={!!opts.matchKeywordSize}
+                        onChange={e => setOpts({ ...opts, matchKeywordSize: e.target.checked })}
+                      />
+                      <span className="leading-snug">
+                        <span className="font-semibold text-indigo-900">ปรับขนาดเท่าคำที่ค้นหาอัตโนมัติ</span>
+                        <span className="block text-[10px] text-slate-500">
+                          {detectedKw
+                            ? `ตรวจพบ "${detectedKw.label}" ขนาด ≈ ${Math.round(detectedKw.fontH)} pt`
+                            : `จะปรับให้เท่าขนาดคำ "${autoKeyword}" ตอนกดวาง`}
+                        </span>
+                      </span>
+                    </label>
+
+                    <div className={`space-y-1.5 transition-opacity ${opts.matchKeywordSize ? 'opacity-45' : 'opacity-100'}`}>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label="ลดขนาดอักษร"
+                          onClick={() => setOpts({
+                            ...opts,
+                            matchKeywordSize: false,
+                            fontSize: Math.max(16, (Number(opts.fontSize) || 28) - 2)
+                          })}
+                          className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-sm font-semibold grid place-items-center shrink-0"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="range"
+                          min={16}
+                          max={120}
+                          step={2}
+                          aria-label="ปรับขนาดอักษรใต้ลายเซ็น"
+                          value={opts.matchKeywordSize ? AUTO_MATCH_FONT_SIZE : (Number(opts.fontSize) || 28)}
+                          onChange={e => setOpts({
+                            ...opts,
+                            matchKeywordSize: false,
+                            fontSize: Number(e.target.value)
+                          })}
+                          className="flex-1 min-w-0 accent-blue-900 cursor-pointer"
+                        />
+                        <button
+                          type="button"
+                          aria-label="เพิ่มขนาดอักษร"
+                          onClick={() => setOpts({
+                            ...opts,
+                            matchKeywordSize: false,
+                            fontSize: Math.min(120, (Number(opts.fontSize) || 28) + 2)
+                          })}
+                          className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-sm font-semibold grid place-items-center shrink-0"
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          { label: 'เล็ก', size: 24 },
+                          { label: 'กลาง', size: 36 },
+                          { label: 'ใหญ่', size: 52 },
+                          { label: 'ใหญ่มาก', size: 76 }
+                        ].map(p => {
+                          const active = !opts.matchKeywordSize && Number(opts.fontSize) === p.size;
+                          return (
+                            <button
+                              key={p.size}
+                              type="button"
+                              onClick={() => setOpts({ ...opts, matchKeywordSize: false, fontSize: p.size })}
+                              className={`h-6 rounded-md text-[10px] font-semibold border transition-colors ${
+                                active
+                                  ? 'bg-blue-900 border-blue-900 text-white'
+                                  : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-950'
+                              }`}
+                            >
+                              {p.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* แถบปุ่มล่าง */}
             <div className="shrink-0 px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
-              <p role="status" className="text-[11px] font-medium text-teal-800 truncate min-w-0">
+              <p role="status" className="text-[11px] font-medium text-blue-950 truncate min-w-0">
                 {optsMsg || (optsDirty ? 'มีการปรับข้อความ (กด "ตกลง" เพื่อบันทึกลง DB)' : '')}
               </p>
               <div className="flex items-center gap-2 shrink-0">

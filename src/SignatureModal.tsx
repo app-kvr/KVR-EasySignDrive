@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import SignatureCanvas from 'react-signature-canvas';
+import SignaturePadCanvas, { type SignaturePadHandle } from './SignaturePadCanvas';
 
-const primaryBtn = 'inline-flex items-center justify-center rounded-xl bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white font-medium px-3.5 h-10 text-xs sm:text-sm shadow-sm disabled:opacity-40 whitespace-nowrap';
+const primaryBtn = 'inline-flex items-center justify-center rounded-xl bg-blue-900 hover:bg-blue-950 active:scale-[0.98] text-white font-medium px-3.5 h-10 text-xs sm:text-sm shadow-sm disabled:opacity-40 whitespace-nowrap';
 const ghostBtn = 'inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-700 font-medium px-3 h-10 text-xs sm:text-sm disabled:opacity-40 whitespace-nowrap';
 
 interface SignatureModalProps {
@@ -10,7 +10,7 @@ interface SignatureModalProps {
 }
 
 export default function SignatureModal({ onSave, onClose }: SignatureModalProps) {
-  const canvasRef = useRef<SignatureCanvas | null>(null);
+  const canvasRef = useRef<SignaturePadHandle | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [padSize, setPadSize] = useState({ width: 300, height: 160 });
 
@@ -59,7 +59,7 @@ export default function SignatureModal({ onSave, onClose }: SignatureModalProps)
           </button>
         </div>
         <div ref={wrapRef} className="w-full h-36 sm:h-40 rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <SignatureCanvas
+          <SignaturePadCanvas
             ref={canvasRef}
             penColor="#0b2a6f"
             canvasProps={{

@@ -960,9 +960,12 @@ async function start() {
         const prevOpts = auth.sig_opts && typeof auth.sig_opts === 'object' ? auth.sig_opts : {};
         patch.sig_opts = { ...prevOpts, ...body.sigOpts };
       }
-      if ('autoKeywords' in body || 'autoKeyword' in body || 'pinnedItems' in body) {
+      if ('displayName' in body || 'autoKeywords' in body || 'autoKeyword' in body || 'pinnedItems' in body) {
         const baseOpts = patch.sig_opts || (auth.sig_opts && typeof auth.sig_opts === 'object' ? auth.sig_opts : {});
         const nextOpts = { ...baseOpts };
+        if ('displayName' in body) {
+          nextOpts.displayName = String(body.displayName ?? '').trim().slice(0, 80);
+        }
         if ('autoKeywords' in body && Array.isArray(body.autoKeywords)) {
           nextOpts.autoKeywords = body.autoKeywords
             .map((x: any) => String(x || '').trim())
@@ -986,6 +989,16 @@ async function start() {
             .slice(0, 30);
         }
         patch.sig_opts = nextOpts;
+      }
+      if ('displayName' in body || 'firstName' in body || 'lastName' in body) {
+        const nextFirst = patch.first_name ?? auth.first_name;
+        const nextLast = patch.last_name ?? auth.last_name;
+        const nextFull = [nextFirst, nextLast].map(s => String(s || '').trim()).filter(Boolean).join(' ');
+        const nextCustom = typeof (patch.sig_opts ?? auth.sig_opts)?.displayName === 'string'
+          ? (patch.sig_opts ?? auth.sig_opts).displayName.trim()
+          : '';
+        const resolved = nextCustom || nextFull || auth.name;
+        if (resolved) patch.name = resolved;
       }
       if ('sigImage' in body) {
         const img = String(body.sigImage ?? '');
@@ -1017,13 +1030,15 @@ async function start() {
       const first_name = patch.first_name ?? auth.first_name;
       const last_name = patch.last_name ?? auth.last_name;
       const fullName = [first_name, last_name].filter(Boolean).join(' ');
+      const sigOpts = patch.sig_opts ?? auth.sig_opts;
+      const customDisplayName = typeof sigOpts?.displayName === 'string' ? sigOpts.displayName.trim() : '';
 
       return res.json({
         ok: true,
-        name: fullName || auth.name,
+        name: customDisplayName || fullName || patch.name || auth.name,
         first_name,
         last_name,
-        sig_opts: patch.sig_opts ?? auth.sig_opts,
+        sig_opts: sigOpts,
         sig_image: patch.sig_image ?? auth.sig_image,
       });
     } catch (e: any) {

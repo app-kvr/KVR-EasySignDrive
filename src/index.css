@@ -6,8 +6,8 @@
 
 body {
   font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
-  background: radial-gradient(circle at top left, #e6f4f1 0%, #f4f7f6 42%, #eef2f5 100%);
-  color: #132a27;
+  background: #ffffff;
+  color: #0f1f3d;
 }
 
 button,
@@ -31,10 +31,10 @@ button:disabled {
 }
 
 .thin-scroll::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #b8c7dc;
   border-radius: 9999px;
 }
 
 .thin-scroll::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #7f97b8;
 }

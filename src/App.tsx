@@ -17,11 +17,7 @@ const MONTHS = [
   ['05', 'พ.ค.'], ['06', 'มิ.ย.'], ['07', 'ก.ค.'], ['08', 'ส.ค.'],
   ['09', 'ก.ย.'], ['10', 'ต.ค.'], ['11', 'พ.ย.'], ['12', 'ธ.ค.']
 ];
-const MONTH_FULL = {
-  '01': 'มกราคม', '02': 'กุมภาพันธ์', '03': 'มีนาคม', '04': 'เมษายน',
-  '05': 'พฤษภาคม', '06': 'มิถุนายน', '07': 'กรกฎาคม', '08': 'สิงหาคม',
-  '09': 'กันยายน', '10': 'ตุลาคม', '11': 'พฤศจิกายน', '12': 'ธันวาคม'
-};
+const MONTH_SHORT = Object.fromEntries(MONTHS);
 
 function getItemYearMonth(item) {
   const m = String(item?.name || '').match(/(?:^|[^0-9])(20\d{2})(0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[^0-9]|$)/);
@@ -37,10 +33,10 @@ function getItemYearMonth(item) {
   }
   return { year: '', month: '' };
 }
-const primaryBtn = 'inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 active:scale-[0.99] text-white font-medium px-4 h-10 text-sm shadow-sm disabled:opacity-50';
+const primaryBtn = 'inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-900 hover:bg-blue-950 active:scale-[0.99] text-white font-medium px-4 h-10 text-sm shadow-sm disabled:opacity-50';
 const ghostBtn = 'inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium px-3 h-10 text-sm disabled:opacity-50';
 const dangerBtn = 'inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-medium px-4 h-10 text-sm shadow-sm disabled:opacity-50';
-const fieldCls = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 h-10 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600';
+const fieldCls = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 h-10 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/25 focus:border-blue-800';
 
 const FolderIcon = () => (
   <svg className="w-5 h-5 shrink-0 text-amber-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -132,9 +128,10 @@ const PinIcon = ({ filled }) => (
 );
 
 const PINS_KEY = 'pinnedDocs';
-function loadLocalPins() {
+const userKey = (base: string, username?: string) => (username ? `${base}:${username}` : base);
+function loadLocalPins(username?: string) {
   try {
-    const raw = localStorage.getItem(PINS_KEY);
+    const raw = localStorage.getItem(userKey(PINS_KEY, username));
     const arr = raw ? JSON.parse(raw) : [];
     return Array.isArray(arr) ? arr.filter(it => it && it.id && it.name && it.type !== 'file').slice(0, 30) : [];
   } catch {
@@ -165,8 +162,11 @@ export default function Page() {
   const [dailyYear, setDailyYear] = useState('');
   const [dailyMonth, setDailyMonth] = useState('');
   const [dailyGroupBy, setDailyGroupBy] = useState('folder'); // 'folder' | 'status' | 'none'
+  const [dailyStatusFilter, setDailyStatusFilter] = useState('all'); // 'all' | 'pending' | 'completed' | 'rejected'
+  const [dailyQuery, setDailyQuery] = useState('');
   const [dailyCollapsedGroups, setDailyCollapsedGroups] = useState({});
   const [dailyCollapsedPeriods, setDailyCollapsedPeriods] = useState({});
+  const [dailySelectMode, setDailySelectMode] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
   const [loginBusy, setLoginBusy] = useState(false);
   const [folderId, setFolderId] = useState('');
@@ -188,7 +188,7 @@ export default function Page() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [msg, setMsg] = useState('');
   const [logoutConfirm, setLogoutConfirm] = useState(false);
-  const [profileForm, setProfileForm] = useState({ firstName: '', lastName: '' });
+  const [profileForm, setProfileForm] = useState({ displayName: '', firstName: '', lastName: '' });
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
   const [profilePadOpen, setProfilePadOpen] = useState(false);
@@ -205,7 +205,22 @@ export default function Page() {
 
   useEffect(() => {
     const u = sessionStorage.getItem('user');
-    if (u) setUser(JSON.parse(u));
+    if (u) {
+      const parsed = JSON.parse(u);
+      setUser(parsed);
+      try {
+        const list = parseUserSigList(parsed?.sig_image);
+        if (list.length) {
+          localStorage.setItem(userKey('sigList', parsed.username), JSON.stringify(list));
+          localStorage.setItem(userKey('sig', parsed.username), list[0]);
+          sessionStorage.setItem(userKey('sig', parsed.username), list[0]);
+        } else {
+          localStorage.removeItem(userKey('sigList', parsed.username));
+          localStorage.removeItem(userKey('sig', parsed.username));
+          sessionStorage.removeItem(userKey('sig', parsed.username));
+        }
+      } catch {}
+    }
     try {
       if (localStorage.getItem('sidebarCollapsed') === '1') setSidebarCollapsed(true);
     } catch {}
@@ -223,10 +238,11 @@ export default function Page() {
   useEffect(() => {
     if (!user) return;
     setProfileForm({
+      displayName: user.sig_opts?.displayName || user.name || '',
       firstName: user.first_name || '',
       lastName: user.last_name || ''
     });
-  }, [user?.username, user?.first_name, user?.last_name]);
+  }, [user?.username, user?.name, user?.first_name, user?.last_name, user?.sig_opts?.displayName]);
 
   const defaultStatus = user?.role === 'HEAD' ? 'wait_head' : user?.role === 'PCQI' ? 'wait_pcqi' : 'all';
   useEffect(() => {
@@ -240,16 +256,16 @@ export default function Page() {
     if (Array.isArray(fromDb)) {
       const onlyFolders = fromDb.filter(it => it && it.id && it.name && it.type !== 'file').slice(0, 30);
       setPinnedItems(onlyFolders);
-      try { localStorage.setItem(PINS_KEY, JSON.stringify(onlyFolders)); } catch {}
+      try { localStorage.setItem(userKey(PINS_KEY, user.username), JSON.stringify(onlyFolders)); } catch {}
     } else {
-      setPinnedItems(loadLocalPins());
+      setPinnedItems(loadLocalPins(user.username));
     }
   }, [user?.username]);
 
   const persistPins = nextPins => {
     const cleaned = nextPins.slice(0, 30);
     setPinnedItems(cleaned);
-    try { localStorage.setItem(PINS_KEY, JSON.stringify(cleaned)); } catch {}
+    try { localStorage.setItem(userKey(PINS_KEY, user?.username), JSON.stringify(cleaned)); } catch {}
     if (!user) return;
     fetch('/api/user/profile', {
       method: 'PATCH',
@@ -312,9 +328,11 @@ export default function Page() {
         headers: {
           'x-username': user.username,
           'x-passcode': user.password,
+          ...(user.session ? { 'x-session': user.session } : {}),
           'content-type': 'application/json'
         },
         body: JSON.stringify({
+          displayName: profileForm.displayName.trim(),
           firstName: profileForm.firstName.trim(),
           lastName: profileForm.lastName.trim()
         })
@@ -325,9 +343,10 @@ export default function Page() {
       updateUser({
         name: d.name,
         first_name: d.first_name,
-        last_name: d.last_name
+        last_name: d.last_name,
+        sig_opts: d.sig_opts
       });
-      setProfileMsg('บันทึกข้อมูลโปรไฟล์แล้ว');
+      setProfileMsg('บันทึกชื่อและข้อมูลผู้ใช้แล้ว');
       setTimeout(() => setProfileMsg(''), 2500);
     } catch (err) {
       setProfileMsg(err.message || 'บันทึกไม่สำเร็จ');
@@ -340,6 +359,17 @@ export default function Page() {
     sessionStorage.clear();
     cacheRef.current.clear();
     setUser(null);
+    setTab('home');
+    setDash(null);
+    setDailyData({ dates: [], selectedDate: '', items: [] });
+    setDailyDate('');
+    setDailyStatusFilter('all');
+    setDailyQuery('');
+    setDailySelectMode(false);
+    setSelectedBatch([]);
+    setFocusFileId(null);
+    setPinnedItems([]);
+    setProfileMsg('');
     setFolderId('');
     setBreadcrumbs([]);
     setPages([]);
@@ -361,13 +391,13 @@ export default function Page() {
     const serialized = cleaned.length ? JSON.stringify(cleaned) : '';
     try {
       if (cleaned.length) {
-        localStorage.setItem('sigList', serialized);
-        localStorage.setItem('sig', cleaned[0]);
-        sessionStorage.setItem('sig', cleaned[0]);
+        localStorage.setItem(userKey('sigList', user?.username), serialized);
+        localStorage.setItem(userKey('sig', user?.username), cleaned[0]);
+        sessionStorage.setItem(userKey('sig', user?.username), cleaned[0]);
       } else {
-        localStorage.removeItem('sigList');
-        localStorage.removeItem('sig');
-        sessionStorage.removeItem('sig');
+        localStorage.removeItem(userKey('sigList', user?.username));
+        localStorage.removeItem(userKey('sig', user?.username));
+        sessionStorage.removeItem(userKey('sig', user?.username));
       }
     } catch {}
     updateUser({ sig_image: serialized });
@@ -377,15 +407,19 @@ export default function Page() {
         headers: {
           'x-username': user.username,
           'x-passcode': user.password,
+          ...(user.session ? { 'x-session': user.session } : {}),
           'content-type': 'application/json'
         },
         body: JSON.stringify({ sigImage: serialized })
       });
+      const d = await r.json().catch(() => ({}));
       if (r.status === 401) { logout(); return setMsg('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'); }
       if (!r.ok) {
-        const d = await r.json().catch(() => ({}));
         setProfileMsg(d.error || 'บันทึกลายเซ็นไม่สำเร็จ');
         return;
+      }
+      if (typeof d.sig_image === 'string') {
+        updateUser({ sig_image: d.sig_image });
       }
       setProfileMsg(cleaned.length ? 'บันทึกลายเซ็นแล้ว' : 'ลบลายเซ็นแล้ว');
       setTimeout(() => setProfileMsg(''), 2000);
@@ -580,6 +614,18 @@ export default function Page() {
       if (!r.ok) { setMsg(d.error || 'เข้าสู่ระบบไม่สำเร็จ'); return; }
       const u = { ...d, password: form.password, session: crypto.randomUUID() };
       sessionStorage.setItem('user', JSON.stringify(u));
+      try {
+        const list = parseUserSigList(u.sig_image);
+        if (list.length) {
+          localStorage.setItem(userKey('sigList', u.username), JSON.stringify(list));
+          localStorage.setItem(userKey('sig', u.username), list[0]);
+          sessionStorage.setItem(userKey('sig', u.username), list[0]);
+        } else {
+          localStorage.removeItem(userKey('sigList', u.username));
+          localStorage.removeItem(userKey('sig', u.username));
+          sessionStorage.removeItem(userKey('sig', u.username));
+        }
+      } catch {}
       setUser(u);
       setMsg('');
     } catch {
@@ -799,7 +845,7 @@ export default function Page() {
     <main className="min-h-screen grid place-items-center p-4">
       <form onSubmit={enter} className="w-full max-w-sm rounded-2xl bg-white/90 backdrop-blur border border-slate-200/80 shadow-xl shadow-slate-900/5 p-6 space-y-4">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-600 to-teal-800 text-white grid place-items-center shadow-md shadow-teal-900/20">
+          <div className="w-11 h-11 rounded-2xl bg-blue-900 text-white grid place-items-center shadow-md shadow-blue-950/20">
             <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
             </svg>
@@ -898,6 +944,85 @@ export default function Page() {
     }
   };
 
+  const activeDailyDate = dailyDate || dailyData.selectedDate || '';
+  const allDailyDates = dailyData.dates || [];
+  const dailyYears = [...new Set(allDailyDates.map(d => d.date.slice(0, 4)).filter(Boolean))]
+    .sort((a, b) => b.localeCompare(a));
+  const monthsInSelectedYear = [...new Set(
+    allDailyDates
+      .filter(d => !dailyYear || d.date.startsWith(`${dailyYear}-`))
+      .map(d => d.date.slice(5, 7))
+      .filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b));
+  const filteredDailyDates = allDailyDates
+    .filter(d => (!dailyYear || d.date.slice(0, 4) === dailyYear) && (!dailyMonth || d.date.slice(5, 7) === dailyMonth))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const dayItems = dailyData.items || [];
+  const dayStats = {
+    all: dayItems.length,
+    completed: dayItems.filter(f => f.status === 'completed').length,
+    pending: dayItems.filter(f => f.status !== 'completed' && f.status !== 'rejected').length,
+    rejected: dayItems.filter(f => f.status === 'rejected').length
+  };
+  const dq = dailyQuery.trim().toLowerCase();
+  const visibleDayItems = dayItems.filter(f => {
+    if (dailyStatusFilter === 'completed' && f.status !== 'completed') return false;
+    if (dailyStatusFilter === 'rejected' && f.status !== 'rejected') return false;
+    if (dailyStatusFilter === 'pending' && (f.status === 'completed' || f.status === 'rejected')) return false;
+    if (dq && !String(f.name || '').toLowerCase().includes(dq) && !String(f.folderPath || '').toLowerCase().includes(dq)) return false;
+    return true;
+  });
+  const isSignableDaily = f => f.status !== 'completed' && f.status !== 'rejected';
+  const signableVisibleItems = visibleDayItems.filter(isSignableDaily);
+  const selectDailyDate = val => {
+    setDailyDate(val);
+    if (val) {
+      const y = val.slice(0, 4);
+      const m = val.slice(5, 7);
+      if (dailyYear && dailyYear !== y) setDailyYear('');
+      if (dailyMonth && dailyMonth !== m) setDailyMonth('');
+    }
+    loadDaily(val);
+  };
+  const activeDailyDateIdx = filteredDailyDates.findIndex(d => d.date === activeDailyDate);
+  const goOlderDay = () => {
+    if (activeDailyDateIdx >= 0 && activeDailyDateIdx + 1 < filteredDailyDates.length) {
+      selectDailyDate(filteredDailyDates[activeDailyDateIdx + 1].date);
+    }
+  };
+  const goNewerDay = () => {
+    if (activeDailyDateIdx > 0) {
+      selectDailyDate(filteredDailyDates[activeDailyDateIdx - 1].date);
+    }
+  };
+  const handleDailyYearChange = nextYear => {
+    setDailyYear(nextYear);
+    const validMonths = new Set(
+      allDailyDates.filter(d => !nextYear || d.date.startsWith(`${nextYear}-`)).map(d => d.date.slice(5, 7))
+    );
+    const nextMonth = dailyMonth && validMonths.has(dailyMonth) ? dailyMonth : '';
+    if (nextMonth !== dailyMonth) setDailyMonth(nextMonth);
+    const matching = allDailyDates.filter(d =>
+      (!nextYear || d.date.slice(0, 4) === nextYear) &&
+      (!nextMonth || d.date.slice(5, 7) === nextMonth)
+    );
+    if (matching.length && !matching.some(d => d.date === activeDailyDate)) {
+      setDailyDate(matching[0].date);
+      loadDaily(matching[0].date);
+    }
+  };
+  const handleDailyMonthChange = nextMonth => {
+    setDailyMonth(nextMonth);
+    const matching = allDailyDates.filter(d =>
+      (!dailyYear || d.date.slice(0, 4) === dailyYear) &&
+      (!nextMonth || d.date.slice(5, 7) === nextMonth)
+    );
+    if (matching.length && !matching.some(d => d.date === activeDailyDate)) {
+      setDailyDate(matching[0].date);
+      loadDaily(matching[0].date);
+    }
+  };
+
   const navItems = [
     { id: 'home', label: 'หน้าแรก', icon: <HomeIcon /> },
     { id: 'batch', label: 'เซ็นเอกสาร', icon: <BatchIcon />, badge: selectedBatch.length || 0, badgeTone: 'teal' },
@@ -908,36 +1033,25 @@ export default function Page() {
 
   return (
     <div className="h-dvh flex flex-col sm:flex-row overflow-hidden">
-      {/* เมนูข้างซ้ายสำหรับคอม (ย่อ/ขยายได้) */}
-      <aside className={`hidden sm:flex sm:flex-col shrink-0 bg-white/95 backdrop-blur-md border-r border-slate-200/80 justify-between transition-[width] duration-200 ${
-        sidebarCollapsed ? 'w-16 p-2' : 'w-56 p-3'
+      {/* เมนูข้างซ้ายสำหรับคอม (ย่อ/ขยายด้านล่าง) */}
+      <aside className={`hidden sm:flex sm:flex-col shrink-0 bg-white border-r border-slate-200/80 justify-between px-3 py-3 overflow-hidden transition-[width] duration-200 ease-out ${
+        sidebarCollapsed ? 'w-16' : 'w-56'
       }`}>
         <div className="space-y-4">
-          <div className={`flex items-center pt-1 ${sidebarCollapsed ? 'flex-col gap-2' : 'justify-between gap-2 px-1.5'}`}>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-teal-800 text-white grid place-items-center shrink-0 shadow-sm">
+          <div className="h-10 flex items-center">
+            <div className="w-10 h-10 grid place-items-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-blue-900 text-white grid place-items-center shadow-sm">
                 <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
                 </svg>
               </div>
-              {!sidebarCollapsed && (
-                <div className="min-w-0">
-                  <h1 className="text-sm font-bold text-slate-900 leading-tight truncate">EasySign Drive</h1>
-                  <p className="text-[11px] text-slate-500 truncate">ระบบเซ็นเอกสาร PDF</p>
-                </div>
-              )}
             </div>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              title={sidebarCollapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
-              aria-label={sidebarCollapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
-              className="w-7 h-7 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 grid place-items-center shrink-0 transition-colors"
-            >
-              <svg className={`w-3.5 h-3.5 transition-transform duration-200 ${sidebarCollapsed ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path fillRule="evenodd" d="M12.78 15.78a.75.75 0 0 1-1.06 0l-5.25-5.25a.75.75 0 0 1 0-1.06l5.25-5.25a.75.75 0 1 1 1.06 1.06L8.06 10l4.72 4.72a.75.75 0 0 1 0 1.06Z" clipRule="evenodd" />
-              </svg>
-            </button>
+            <div className={`ml-2 min-w-0 whitespace-nowrap overflow-hidden transition-opacity duration-150 ${
+              sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}>
+              <h1 className="text-sm font-bold text-slate-900 leading-tight truncate">EasySign Drive</h1>
+              <p className="text-[11px] text-slate-500 truncate">ระบบเซ็นเอกสาร PDF</p>
+            </div>
           </div>
 
           <nav aria-label="เมนูหลัก" className="space-y-1">
@@ -951,106 +1065,556 @@ export default function Page() {
                   if (item.id === 'home') loadDashboard(true);
                   if (item.id === 'daily') loadDaily(dailyDate);
                 }}
-                className={`relative w-full flex items-center rounded-xl h-10 text-sm font-medium transition-all ${
-                  sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
-                } ${
+                className={`relative w-full h-10 flex items-center rounded-xl text-sm font-medium transition-colors ${
                   tab === item.id
-                    ? 'bg-teal-700 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-blue-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-blue-50/70 hover:text-blue-950'
                 }`}
               >
-                {item.icon}
-                {!sidebarCollapsed && <span className="flex-1 text-left truncate">{item.label}</span>}
-                {item.badge > 0 && (
-                  sidebarCollapsed ? (
-                    <span className={`absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold grid place-items-center tabular-nums shadow-sm ${
-                      item.badgeTone === 'amber' ? 'bg-amber-600' : 'bg-teal-700'
+                <span className="relative w-10 h-10 grid place-items-center shrink-0">
+                  {item.icon}
+                  {sidebarCollapsed && item.badge > 0 && (
+                    <span className={`absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold grid place-items-center tabular-nums shadow-sm ${
+                      item.badgeTone === 'amber' ? 'bg-amber-600' : 'bg-emerald-600'
                     }`}>
                       {item.badgeTone === 'amber' ? fmtNum(item.badge) : item.badge}
                     </span>
-                  ) : (
-                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
+                  )}
+                </span>
+                <div className={`flex-1 min-w-0 flex items-center gap-2 pr-2.5 overflow-hidden whitespace-nowrap transition-opacity duration-150 ${
+                  sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                }`}>
+                  <span className="flex-1 text-left truncate">{item.label}</span>
+                  {item.badge > 0 && (
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${
                       tab === item.id
                         ? 'bg-white/25 text-white'
                         : item.badgeTone === 'amber'
                           ? 'bg-amber-100 text-amber-800'
-                          : 'bg-teal-100 text-teal-800'
+                          : 'bg-emerald-100 text-emerald-800'
                     }`}>
                       {item.badgeTone === 'amber' ? fmtNum(item.badge) : item.badge}
                     </span>
-                  )
-                )}
+                  )}
+                </div>
               </button>
             ))}
           </nav>
         </div>
 
-        <div className="border-t border-slate-100 pt-3 space-y-2">
-          {!sidebarCollapsed && (
-            <div className="px-2">
-              <p className="text-xs font-semibold text-slate-800 truncate">{user.name}</p>
-              <p className="text-[11px] text-teal-700 font-medium">{ROLES[user.role]}</p>
-            </div>
-          )}
+        <div className="border-t border-slate-100 pt-2.5 space-y-1.5">
           <button
             type="button"
-            title="ออกจากระบบ"
-            aria-label="ออกจากระบบ"
-            onClick={() => setLogoutConfirm(true)}
-            className={`w-full flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 font-medium h-9 text-xs ${
-              sidebarCollapsed ? 'px-0' : 'px-3'
+            title={`${user.name} (${ROLES[user.role]}) — เปิดโปรไฟล์`}
+            onClick={() => setTab('profile')}
+            className={`w-full h-11 flex items-center rounded-xl text-left transition-colors hover:bg-slate-100 ${
+              tab === 'profile' ? 'bg-blue-50 ring-1 ring-inset ring-blue-100' : ''
             }`}
           >
-            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
-            </svg>
-            {!sidebarCollapsed && <span>ออกจากระบบ</span>}
+            <span className="w-10 h-11 grid place-items-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-blue-900 text-white text-xs font-bold grid place-items-center">
+                {(user.name || user.username || 'U').slice(0, 1).toUpperCase()}
+              </div>
+            </span>
+            <div className={`ml-1.5 pr-2 min-w-0 flex-1 whitespace-nowrap overflow-hidden transition-opacity duration-150 ${
+              sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}>
+              <p className="text-xs font-semibold text-slate-900 truncate">{user.name}</p>
+              <p className="text-[10px] text-blue-900 font-medium truncate">
+                {ROLES[user.role]} · @{user.username}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title={sidebarCollapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
+            aria-label={sidebarCollapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
+            className="w-full h-8 flex items-center rounded-xl ring-1 ring-inset ring-slate-200 bg-slate-50/80 hover:bg-slate-100 text-slate-500 hover:text-slate-800 font-medium text-xs transition-colors"
+          >
+            <span className="w-10 h-8 grid place-items-center shrink-0">
+              <svg className={`w-3.5 h-3.5 transition-transform duration-200 ${sidebarCollapsed ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path fillRule="evenodd" d="M12.78 15.78a.75.75 0 0 1-1.06 0l-5.25-5.25a.75.75 0 0 1 0-1.06l5.25-5.25a.75.75 0 1 1 1.06 1.06L8.06 10l4.72 4.72a.75.75 0 0 1 0 1.06Z" clipRule="evenodd" />
+              </svg>
+            </span>
+            <span className={`pr-3 whitespace-nowrap overflow-hidden transition-opacity duration-150 ${
+              sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}>
+              ย่อเมนู
+            </span>
           </button>
         </div>
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
       {tab !== 'batch' && (
-      <header className="shrink-0 z-20 bg-white/85 backdrop-blur-md border-b border-slate-200/80">
-        <div className="w-full px-3 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="sm:hidden w-8 h-8 rounded-xl bg-gradient-to-br from-teal-600 to-teal-800 text-white grid place-items-center shrink-0 shadow-sm">
+      <header className="shrink-0 z-20 bg-white/92 backdrop-blur-md border-b border-slate-200/80">
+        {/* แถบบนหลัก: ความสูงเท่ากันทุกเมนู (h-12 / sm:h-[52px]) */}
+        <div className="w-full px-3 sm:px-5 h-12 sm:h-[52px] flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <div className="sm:hidden w-8 h-8 rounded-xl bg-blue-900 text-white grid place-items-center shrink-0 shadow-sm">
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
               </svg>
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
-                {tab === 'home' ? 'หน้าแรก' : tab === 'docs' ? 'เอกสาร' : tab === 'daily' ? 'บันทึกเอกสารรายวัน' : 'โปรไฟล์'}
+              <h2 className="text-sm sm:text-[15px] font-bold text-slate-900 leading-tight truncate whitespace-nowrap">
+                {tab === 'home' ? 'หน้าแรก' : tab === 'docs' ? 'เอกสาร' : tab === 'daily' ? 'เอกสารรายวัน' : 'โปรไฟล์'}
               </h2>
-              <p className="sm:hidden text-[11px] text-slate-500 truncate">
-                {user.name} · <span className="text-teal-700 font-medium">{ROLES[user.role]}</span>
+              <p className="sm:hidden text-[10px] text-slate-500 truncate leading-tight">
+                {user.name} · <span className="text-blue-900 font-medium">{ROLES[user.role]}</span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          {/* ตัวกรองกลางแถบบนตามแต่ละเมนู */}
+          {tab === 'home' && (
+            <div className="flex-1 min-w-0 flex items-center justify-end gap-2">
+              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 h-8 text-[11px] font-medium text-slate-600 whitespace-nowrap tabular-nums">
+                <CalendarIcon />
+                <span>วันนี้ {formatThaiDate(todayBangkok())}</span>
+              </span>
+            </div>
+          )}
+
+          {tab === 'profile' && (
+            <div className="flex-1 min-w-0 flex items-center justify-end gap-2">
+              <span className="inline-flex items-center rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 h-8 text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                @{user.username}
+              </span>
+            </div>
+          )}
+
+          {tab === 'docs' && (
+            <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5">
+              {/* มือถือ: ปุ่มกรอง + ปุ่มเลือก */}
+              <button
+                type="button"
+                onClick={() => setFilterOpen(true)}
+                className={`sm:hidden shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border px-2 h-8 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                  filterYear || filterMonth || sortBy !== 'name_asc' || statusFilter !== 'all'
+                    ? 'bg-blue-50 border-blue-300 text-blue-950'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+                title="ตัวกรอง"
+              >
+                <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" />
+                </svg>
+                <span>กรอง</span>
+                {(filterYear || filterMonth || statusFilter !== 'all') && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-800 shrink-0" />
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={isReadOnlyStatus || visibleFiles.length === 0}
+                onClick={() => {
+                  if (selectMode) {
+                    setSelectMode(false);
+                    setSelectedBatch(prev => prev.filter(x => x.isLocal));
+                  } else {
+                    setSelectMode(true);
+                  }
+                }}
+                className={`sm:hidden shrink-0 inline-flex items-center justify-center rounded-lg border px-2 h-8 text-[11px] font-semibold whitespace-nowrap transition-colors disabled:opacity-35 ${
+                  selectMode
+                    ? 'bg-blue-900 text-white border-blue-900'
+                    : 'bg-blue-50/80 text-blue-950 border-blue-200'
+                }`}
+              >
+                {selectMode ? 'ยกเลิก' : 'เลือก'}
+              </button>
+
+              {/* คอม: ค้นหา + เรียง + ปี + เดือน + ล้าง + เลือกหลายไฟล์ */}
+              <div className="hidden sm:flex flex-1 min-w-0 items-center justify-end gap-1.5">
+                <div className="relative flex-1 min-w-[140px] max-w-xs">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                    <SearchIcon />
+                  </span>
+                  <input
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white pl-8 pr-6 h-8 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800 transition-colors"
+                    placeholder="ค้นหาโฟลเดอร์หรือไฟล์ PDF…"
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      aria-label="ล้างคำค้นหา"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 grid place-items-center text-xs"
+                      onClick={() => setQuery('')}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  aria-label="เรียงจาก"
+                  className="w-[84px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                  value={sortBy}
+                  onChange={e => { setPageIdx(0); setSortBy(e.target.value); }}
+                >
+                  <option value="name_asc">ชื่อ A–Z</option>
+                  <option value="name_desc">ชื่อ Z–A</option>
+                  <option value="date_desc">ล่าสุด</option>
+                  <option value="date_asc">เก่าสุด</option>
+                </select>
+
+                <select
+                  aria-label="กรองตามปี"
+                  className="w-[72px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                  value={filterYear}
+                  onChange={e => { setPageIdx(0); setFilterYear(e.target.value); }}
+                >
+                  <option value="">ทุกปี</option>
+                  {availableYears.map(y => <option key={y} value={y}>{Number(y) + 543}</option>)}
+                </select>
+
+                <select
+                  aria-label="กรองตามเดือน"
+                  className="w-[78px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                  value={filterMonth}
+                  onChange={e => { setPageIdx(0); setFilterMonth(e.target.value); }}
+                >
+                  <option value="">ทุกเดือน</option>
+                  {MONTHS.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
+                </select>
+
+                <button
+                  type="button"
+                  disabled={!filterYear && !filterMonth && !query && statusFilter === defaultStatus}
+                  onClick={() => { setPageIdx(0); setQuery(''); setFilterYear(''); setFilterMonth(''); changeStatus(defaultStatus); }}
+                  className="shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-500 px-2.5 h-8 text-xs font-medium disabled:opacity-35 transition-colors"
+                  title="ล้างตัวกรองทั้งหมด"
+                >
+                  ล้าง
+                </button>
+
+                <span className="w-px h-5 bg-slate-200 shrink-0" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  disabled={isReadOnlyStatus || visibleFiles.length === 0}
+                  onClick={() => {
+                    if (selectMode) {
+                      setSelectMode(false);
+                      setSelectedBatch(prev => prev.filter(x => x.isLocal));
+                    } else {
+                      setSelectMode(true);
+                    }
+                  }}
+                  className={`shrink-0 inline-flex items-center justify-center rounded-lg border px-2.5 h-8 text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-35 ${
+                    selectMode
+                      ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
+                      : 'bg-blue-50 text-blue-900 border-blue-300 hover:bg-blue-100'
+                  }`}
+                >
+                  {selectMode ? 'เสร็จสิ้น' : 'เลือกเซ็น'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === 'daily' && (
+            <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5">
+              <div className="hidden sm:flex items-center gap-1.5">
+                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50/80 overflow-hidden h-8">
+                  <button
+                    type="button"
+                    disabled={activeDailyDateIdx < 0 || activeDailyDateIdx + 1 >= filteredDailyDates.length}
+                    onClick={goOlderDay}
+                    title="วันก่อนหน้า"
+                    aria-label="วันก่อนหน้า"
+                    className="w-7 h-full grid place-items-center text-slate-600 hover:bg-slate-200/60 disabled:opacity-30"
+                  >
+                    ‹
+                  </button>
+                  <input
+                    type="date"
+                    aria-label="เลือกวันที่"
+                    value={activeDailyDate}
+                    onChange={e => selectDailyDate(e.target.value)}
+                    className="bg-transparent px-1.5 h-full text-xs font-medium text-slate-800 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={activeDailyDateIdx <= 0}
+                    onClick={goNewerDay}
+                    title="วันถัดไป"
+                    aria-label="วันถัดไป"
+                    className="w-7 h-full grid place-items-center text-slate-600 hover:bg-slate-200/60 disabled:opacity-30"
+                  >
+                    ›
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => selectDailyDate(todayBangkok())}
+                  className="rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 px-2.5 h-8 text-xs font-semibold whitespace-nowrap transition-colors"
+                >
+                  วันนี้
+                </button>
+
+                <select
+                  aria-label="กรองตามปี"
+                  value={dailyYear}
+                  onChange={e => handleDailyYearChange(e.target.value)}
+                  className="w-[72px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none"
+                >
+                  <option value="">ทุกปี</option>
+                  {dailyYears.map(y => (
+                    <option key={y} value={y}>{Number(y) + 543}</option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="กรองตามเดือน"
+                  value={dailyMonth}
+                  onChange={e => handleDailyMonthChange(e.target.value)}
+                  className="w-[78px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none"
+                >
+                  <option value="">ทุกเดือน</option>
+                  {MONTHS.filter(([m]) => !dailyYear || monthsInSelectedYear.includes(m)).map(([m, label]) => (
+                    <option key={m} value={m}>{label}</option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  disabled={!dailyYear && !dailyMonth && dailyStatusFilter === 'all'}
+                  onClick={() => { setDailyYear(''); setDailyMonth(''); setDailyStatusFilter('all'); }}
+                  className="shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-500 px-2.5 h-8 text-xs font-medium disabled:opacity-35 transition-colors"
+                  title="ล้างตัวกรองทั้งหมด"
+                >
+                  ล้าง
+                </button>
+
+                <span className="w-px h-5 bg-slate-200 shrink-0" aria-hidden="true" />
+              </div>
+
+              <button
+                type="button"
+                disabled={!dailySelectMode && signableVisibleItems.length === 0}
+                onClick={() => setDailySelectMode(prev => !prev)}
+                className={`shrink-0 inline-flex items-center justify-center rounded-lg border px-2.5 h-8 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-35 ${
+                  dailySelectMode
+                    ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
+                    : 'bg-blue-50 text-blue-900 border-blue-300 hover:bg-blue-100'
+                }`}
+              >
+                {dailySelectMode ? 'เสร็จสิ้น' : 'เลือกเซ็น'}
+              </button>
+            </div>
+          )}
+
+          {tab !== 'profile' && (
             <button
-              className={ghostBtn + ' px-2.5 h-9'}
+              className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium w-8 sm:w-auto sm:px-2.5 h-8 text-xs disabled:opacity-50"
               onClick={() => (tab === 'docs' ? load(folderId) : tab === 'daily' ? loadDaily(dailyDate, true) : loadDashboard())}
               disabled={tab === 'docs' ? loading : tab === 'daily' ? dailyLoading : dashLoading}
               title="รีเฟรช"
+              aria-label="รีเฟรช"
             >
               <RefreshIcon spin={tab === 'docs' ? loading : tab === 'daily' ? dailyLoading : dashLoading} />
               <span className="hidden sm:inline">รีเฟรช</span>
             </button>
-          </div>
+          )}
         </div>
+
+        {/* แถบตัวกรองรอง (ความสูงเท่ากัน h-10) สำหรับหน้าเอกสารและเอกสารรายวัน */}
+        {tab === 'docs' && (
+          <div className="w-full px-3 sm:px-5 h-10 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 overflow-x-auto thin-scroll">
+            <div className="flex items-center gap-1.5 min-w-0 shrink-0 sm:shrink">
+              {breadcrumbs.length > 1 && (
+                <button
+                  type="button"
+                  aria-label="ย้อนกลับหนึ่งชั้น"
+                  title={`กลับไปที่ ${breadcrumbs[breadcrumbs.length - 2].name}`}
+                  onClick={() => openFolder(breadcrumbs[breadcrumbs.length - 2].id)}
+                  className="shrink-0 w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 hover:text-blue-950 text-slate-600 grid place-items-center"
+                >
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path fillRule="evenodd" d="M12.78 15.78a.75.75 0 0 1-1.06 0l-5.25-5.25a.75.75 0 0 1 0-1.06l5.25-5.25a.75.75 0 1 1 1.06 1.06L8.06 10l4.72 4.72a.75.75 0 0 1 0 1.06Z" clipRule="evenodd" />
+                  </svg>
+                </button>
+              )}
+              <nav
+                aria-label="ตำแหน่งโฟลเดอร์"
+                className="flex items-center gap-0.5 rounded-lg border border-slate-200/70 bg-white px-1.5 h-7 text-[11px] max-w-[220px] sm:max-w-[320px] overflow-hidden"
+              >
+                {breadcrumbs.length > 0 ? breadcrumbs.map((b, i) => {
+                  const isLast = i === breadcrumbs.length - 1;
+                  const isFirst = i === 0;
+                  return (
+                    <span key={b.id} className={`flex items-center gap-0.5 ${isLast ? 'min-w-0 flex-1' : 'min-w-0 shrink'}`}>
+                      {i > 0 && <ChevronRight />}
+                      <button
+                        type="button"
+                        title={b.name}
+                        onClick={() => !isLast && openFolder(b.id)}
+                        className={`inline-flex items-center gap-1 rounded px-1 h-5 min-w-0 max-w-full whitespace-nowrap ${
+                          isLast
+                            ? 'text-blue-950 font-semibold cursor-default'
+                            : 'text-slate-500 hover:text-slate-900'
+                        }`}
+                      >
+                        {isFirst && (
+                          <svg className="w-3 h-3 shrink-0 text-blue-900" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3h3.379a2.5 2.5 0 0 1 1.768.732l.621.622a1 1 0 0 0 .707.292H15.5A2.5 2.5 0 0 1 18 7.146V14.5A2.5 2.5 0 0 1 15.5 17h-11A2.5 2.5 0 0 1 2 14.5v-9Z" />
+                          </svg>
+                        )}
+                        <span className="truncate">{b.name}</span>
+                      </button>
+                    </span>
+                  );
+                }) : (
+                  <span className="px-1 text-slate-400">PDF</span>
+                )}
+              </nav>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0" role="radiogroup" aria-label="ตัวเลือกสถานะเอกสาร">
+              {STATUS_OPTIONS.map(opt => {
+                const active = statusFilter === opt.id;
+                const count = statusCounts && opt.id in statusCounts ? statusCounts[opt.id] : null;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => changeStatus(opt.id)}
+                    className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 h-7 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      active ? opt.active : opt.idle
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {count !== null && (
+                      <span className={`px-1 rounded text-[10px] font-bold tabular-nums leading-[16px] ${
+                        active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}>
+                        {fmtNum(count)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {tab === 'daily' && (
+          <div className="w-full px-3 sm:px-5 h-10 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 overflow-x-auto thin-scroll">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* มือถือ: ตัวเลือกวันและปี-เดือนอยู่ในแถบบนเดียวแบบเลื่อนได้ */}
+              <div className="sm:hidden flex items-center gap-1 shrink-0">
+                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden h-7">
+                  <button
+                    type="button"
+                    disabled={activeDailyDateIdx < 0 || activeDailyDateIdx + 1 >= filteredDailyDates.length}
+                    onClick={goOlderDay}
+                    aria-label="วันก่อนหน้า"
+                    className="w-6 h-full grid place-items-center text-slate-600 disabled:opacity-30"
+                  >
+                    ‹
+                  </button>
+                  <input
+                    type="date"
+                    aria-label="เลือกวันที่"
+                    value={activeDailyDate}
+                    onChange={e => selectDailyDate(e.target.value)}
+                    className="bg-transparent px-1 h-full text-[11px] font-medium text-slate-800 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={activeDailyDateIdx <= 0}
+                    onClick={goNewerDay}
+                    aria-label="วันถัดไป"
+                    className="w-6 h-full grid place-items-center text-slate-600 disabled:opacity-30"
+                  >
+                    ›
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => selectDailyDate(todayBangkok())}
+                  className="rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 px-2 h-7 text-[11px] font-semibold text-sky-800 whitespace-nowrap"
+                >
+                  วันนี้
+                </button>
+                <select
+                  aria-label="กรองตามปี"
+                  value={dailyYear}
+                  onChange={e => handleDailyYearChange(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-1.5 h-7 text-[11px] text-slate-700 focus:outline-none"
+                >
+                  <option value="">ทุกปี</option>
+                  {dailyYears.map(y => (
+                    <option key={y} value={y}>{Number(y) + 543}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="กรองตามเดือน"
+                  value={dailyMonth}
+                  onChange={e => handleDailyMonthChange(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-1.5 h-7 text-[11px] text-slate-700 focus:outline-none"
+                >
+                  <option value="">ทุกเดือน</option>
+                  {MONTHS.filter(([m]) => !dailyYear || monthsInSelectedYear.includes(m)).map(([m, label]) => (
+                    <option key={m} value={m}>{label}</option>
+                  ))}
+                </select>
+                <span className="w-px h-4 bg-slate-200 mx-0.5 shrink-0" aria-hidden="true" />
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0" role="group" aria-label="กรองสถานะรายวัน">
+                {[
+                  { id: 'all', label: 'ทั้งหมด', count: dayStats.all, on: 'bg-slate-800 text-white border-slate-800', off: 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100' },
+                  { id: 'pending', label: 'รอเซ็น', count: dayStats.pending, on: 'bg-amber-600 text-white border-amber-600', off: 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50' },
+                  { id: 'completed', label: 'อนุมัติครบ', count: dayStats.completed, on: 'bg-emerald-600 text-white border-emerald-600', off: 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50' },
+                  { id: 'rejected', label: 'ไม่อนุมัติ', count: dayStats.rejected, on: 'bg-rose-600 text-white border-rose-600', off: 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50' }
+                ].map(st => {
+                  const active = dailyStatusFilter === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setDailyStatusFilter(st.id)}
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 h-7 text-[11px] font-medium tabular-nums whitespace-nowrap transition-colors ${
+                        active ? st.on : st.off
+                      }`}
+                    >
+                      <span>{st.label}</span>
+                      <span className={`px-1 rounded text-[10px] font-bold leading-[16px] ${active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                        {fmtNum(st.count)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-500 shrink-0 tabular-nums whitespace-nowrap">
+              <span className="font-semibold text-slate-700">{formatThaiDate(activeDailyDate)}</span>
+              <span>·</span>
+              <span>{fmtNum(visibleDayItems.length)} รายการ</span>
+            </div>
+          </div>
+        )}
       </header>
       )}
 
       {tab === 'home' && (
-        <main className="flex-1 min-h-0 w-full px-3 sm:px-6 py-3 sm:py-4 overflow-y-auto thin-scroll space-y-3">
+        <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 overflow-y-auto thin-scroll space-y-3">
           {/* การ์ดต้อนรับ */}
-          <section className="rounded-2xl bg-gradient-to-br from-teal-700 to-teal-900 text-white px-4 py-3.5 sm:px-5 sm:py-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <section className="rounded-2xl bg-blue-950 text-white px-4 py-3.5 sm:px-5 sm:py-4 shadow-md shadow-blue-950/15 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
               <h2 className="text-base sm:text-lg font-bold leading-tight truncate">{user.name}</h2>
-              <span className="inline-flex items-center rounded-full bg-white/15 border border-white/25 px-2 py-0.5 text-[10px] font-medium text-teal-50">
+              <span className="inline-flex items-center rounded-full bg-white/15 border border-white/25 px-2 py-0.5 text-[10px] font-medium text-blue-50">
                 {ROLES[user.role]}
               </span>
             </div>
@@ -1058,7 +1622,7 @@ export default function Page() {
               <button
                 type="button"
                 onClick={() => setTab('batch')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white text-teal-900 hover:bg-teal-50 font-semibold px-3.5 h-9 text-xs shadow-sm shrink-0 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold px-3.5 h-9 text-xs shadow-sm shrink-0 transition-colors"
               >
                 <BatchIcon />
                 <span>เซ็นเอกสาร</span>
@@ -1066,7 +1630,7 @@ export default function Page() {
               <button
                 type="button"
                 onClick={() => { changeStatus(defaultStatus); setTab('docs'); }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-white font-medium px-3.5 h-9 text-xs shrink-0 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-medium px-3.5 h-9 text-xs shrink-0 transition-colors"
               >
                 <DocsIcon />
                 <span>ดูเอกสาร</span>
@@ -1110,8 +1674,8 @@ export default function Page() {
               </span>
 
               {/* Step 2: Signing (HEAD + PCQI) */}
-              <div className="flex-1 rounded-xl border border-teal-200/80 bg-teal-50/40 px-3.5 py-3 flex flex-col justify-between">
-                <span className="text-[10px] font-semibold text-teal-800">2. รอลงนาม (ครบ 2 บทบาท)</span>
+              <div className="flex-1 rounded-xl border border-blue-200/80 bg-blue-50/40 px-3.5 py-3 flex flex-col justify-between">
+                <span className="text-[10px] font-semibold text-blue-950">2. รอลงนาม (ครบ 2 บทบาท)</span>
                 <div className="grid grid-cols-2 gap-1.5 mt-2">
                   <button
                     type="button"
@@ -1245,8 +1809,8 @@ export default function Page() {
                     onClick={() => handleFileClick(f)}
                     className={`w-full text-left px-4 py-2.5 flex items-center gap-3 transition-all duration-150 ${
                       pressedId === f.id
-                        ? 'bg-teal-100/90 scale-[0.985]'
-                        : 'hover:bg-teal-50/60 active:bg-teal-100/80 active:scale-[0.985]'
+                        ? 'bg-blue-100/90 scale-[0.985]'
+                        : 'hover:bg-blue-50/60 active:bg-blue-100/80 active:scale-[0.985]'
                     }`}
                   >
                     <PdfIcon />
@@ -1313,6 +1877,7 @@ export default function Page() {
       <div className={tab === 'batch' ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'hidden'}>
         <Suspense fallback={<div className="flex-1 grid place-items-center text-xs text-slate-500">กำลังโหลดหน้าเซ็นเอกสาร…</div>}>
           <Signer
+            key={user.username}
             embedded
             files={selectedBatch}
             focusFileId={focusFileId}
@@ -1335,120 +1900,69 @@ export default function Page() {
       </div>
 
       {tab === 'daily' && (() => {
-        const activeDailyDate = dailyDate || dailyData.selectedDate || '';
-        const allDates = dailyData.dates || [];
+        const allDates = allDailyDates;
+        const filteredDates = filteredDailyDates;
 
-        const dailyYears = [...new Set(allDates.map(d => d.date.slice(0, 4)).filter(Boolean))]
-          .sort((a, b) => b.localeCompare(a));
-
-        const monthsInSelectedYear = [...new Set(
-          allDates
-            .filter(d => !dailyYear || d.date.startsWith(`${dailyYear}-`))
-            .map(d => d.date.slice(5, 7))
-            .filter(Boolean)
-        )].sort((a, b) => a.localeCompare(b));
-
-        const filteredDates = allDates.filter(d => {
-          if (dailyYear && d.date.slice(0, 4) !== dailyYear) return false;
-          if (dailyMonth && d.date.slice(5, 7) !== dailyMonth) return false;
-          return true;
-        });
-
-        // จัดโครงสร้าง ปี -> เดือน -> วัน
-        const yearGroupsMap = new Map();
+        // จัดกลุ่มวันที่ตาม ปี -> เดือน (กระชับ เรียบร้อย และย่อ/ขยายแยกปีหรือเดือนได้)
+        const yearBuckets = new Map();
         for (const d of filteredDates) {
-          const y = d.date.slice(0, 4);
-          const m = d.date.slice(5, 7);
-          if (!yearGroupsMap.has(y)) {
-            yearGroupsMap.set(y, { year: y, total: 0, signedCount: 0, rejectedCount: 0, months: new Map() });
+          const year = d.date.slice(0, 4);
+          const month = d.date.slice(5, 7);
+          const ym = d.date.slice(0, 7);
+          if (!yearBuckets.has(year)) {
+            yearBuckets.set(year, { key: `year:${year}`, year, total: 0, signed: 0, rejected: 0, monthMap: new Map() });
           }
-          const yEntry = yearGroupsMap.get(y);
-          yEntry.total += d.total;
-          yEntry.signedCount += d.signedCount;
-          yEntry.rejectedCount += d.rejectedCount;
-          if (!yEntry.months.has(m)) {
-            yEntry.months.set(m, { key: `${y}-${m}`, month: m, total: 0, signedCount: 0, rejectedCount: 0, days: [] });
+          const yb = yearBuckets.get(year);
+          yb.total += d.total;
+          yb.signed += d.signedCount;
+          yb.rejected += d.rejectedCount;
+          if (!yb.monthMap.has(ym)) {
+            yb.monthMap.set(ym, { key: `month:${ym}`, year, month, total: 0, signed: 0, rejected: 0, days: [] });
           }
-          const mEntry = yEntry.months.get(m);
-          mEntry.total += d.total;
-          mEntry.signedCount += d.signedCount;
-          mEntry.rejectedCount += d.rejectedCount;
-          mEntry.days.push(d);
+          const mb = yb.monthMap.get(ym);
+          mb.total += d.total;
+          mb.signed += d.signedCount;
+          mb.rejected += d.rejectedCount;
+          mb.days.push(d);
         }
-        const dailyTree = [...yearGroupsMap.values()]
+        const dailyYearGroups = [...yearBuckets.values()]
           .sort((a, b) => b.year.localeCompare(a.year))
-          .map(y => ({
-            ...y,
-            months: [...y.months.values()]
-              .sort((a, b) => b.month.localeCompare(a.month))
-              .map(m => ({ ...m, days: [...m.days].sort((a, b) => b.date.localeCompare(a.date)) }))
+          .map(yb => ({
+            ...yb,
+            months: [...yb.monthMap.values()].sort((a, b) => b.month.localeCompare(a.month))
           }));
-
-        const filteredTotalFiles = filteredDates.reduce((sum, d) => sum + d.total, 0);
-
-        const selectDailyDate = val => {
-          setDailyDate(val);
-          if (val) {
-            const y = val.slice(0, 4);
-            const m = val.slice(5, 7);
-            if (dailyYear && dailyYear !== y) setDailyYear('');
-            if (dailyMonth && dailyMonth !== m) setDailyMonth('');
+        const allPeriodKeys = dailyYearGroups.flatMap(yg => [yg.key, ...yg.months.map(m => m.key)]);
+        const allPeriodsCollapsed = allPeriodKeys.length > 0 && dailyYearGroups.every(yg => !!dailyCollapsedPeriods[yg.key]);
+        const toggleAllPeriods = () => {
+          if (allPeriodsCollapsed) {
+            setDailyCollapsedPeriods({});
+          } else {
+            const next = {};
+            for (const yg of dailyYearGroups) next[yg.key] = true;
+            setDailyCollapsedPeriods(next);
           }
-          loadDaily(val);
-        };
-
-        const handleYearChange = nextYear => {
-          setDailyYear(nextYear);
-          const validMonths = new Set(
-            allDates.filter(d => !nextYear || d.date.startsWith(`${nextYear}-`)).map(d => d.date.slice(5, 7))
-          );
-          const nextMonth = dailyMonth && validMonths.has(dailyMonth) ? dailyMonth : '';
-          if (nextMonth !== dailyMonth) setDailyMonth(nextMonth);
-          const matching = allDates.filter(d =>
-            (!nextYear || d.date.slice(0, 4) === nextYear) &&
-            (!nextMonth || d.date.slice(5, 7) === nextMonth)
-          );
-          if (matching.length && !matching.some(d => d.date === activeDailyDate)) {
-            setDailyDate(matching[0].date);
-            loadDaily(matching[0].date);
-          }
-        };
-
-        const handleMonthChange = nextMonth => {
-          setDailyMonth(nextMonth);
-          const matching = allDates.filter(d =>
-            (!dailyYear || d.date.slice(0, 4) === dailyYear) &&
-            (!nextMonth || d.date.slice(5, 7) === nextMonth)
-          );
-          if (matching.length && !matching.some(d => d.date === activeDailyDate)) {
-            setDailyDate(matching[0].date);
-            loadDaily(matching[0].date);
-          }
-        };
-
-        const togglePeriod = key => {
-          setDailyCollapsedPeriods(prev => ({ ...prev, [key]: !prev[key] }));
         };
 
         const toggleDocGroup = key => {
           setDailyCollapsedGroups(prev => ({ ...prev, [key]: !prev[key] }));
         };
 
-        // จัดกลุ่มเอกสารในวันที่เลือก
-        const docGroups = (() => {
-          const items = dailyData.items || [];
-          if (!items.length || dailyGroupBy === 'none') return [];
+        const togglePeriod = key => {
+          setDailyCollapsedPeriods(prev => ({ ...prev, [key]: !prev[key] }));
+        };
 
+        const docGroups = (() => {
+          if (!visibleDayItems.length || dailyGroupBy === 'none') return [];
           if (dailyGroupBy === 'status') {
             const defs = [
-              { id: 'unsigned', label: 'ยังไม่มีใครเซ็น', tone: 'bg-slate-100 text-slate-700 border-slate-200', dot: 'bg-slate-400' },
-              { id: 'wait_head', label: 'รอหัวหน้าเซ็น', tone: 'bg-amber-50 text-amber-800 border-amber-200/80', dot: 'bg-amber-500' },
-              { id: 'wait_pcqi', label: 'รอ PCQI เซ็น', tone: 'bg-sky-50 text-sky-800 border-sky-200/80', dot: 'bg-sky-500' },
-              { id: 'completed', label: 'อนุมัติครบ', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200/80', dot: 'bg-emerald-500' },
-              { id: 'rejected', label: 'ไม่อนุมัติ', tone: 'bg-rose-50 text-rose-700 border-rose-200/80', dot: 'bg-rose-500' }
+              { id: 'unsigned', label: 'ยังไม่มีใครเซ็น', dot: 'bg-slate-400' },
+              { id: 'wait_head', label: 'รอหัวหน้าเซ็น', dot: 'bg-amber-500' },
+              { id: 'wait_pcqi', label: 'รอ PCQI เซ็น', dot: 'bg-sky-500' },
+              { id: 'completed', label: 'อนุมัติครบ', dot: 'bg-emerald-500' },
+              { id: 'rejected', label: 'ไม่อนุมัติ', dot: 'bg-rose-500' }
             ];
             const buckets = new Map(defs.map(def => [def.id, { ...def, key: `status:${def.id}`, files: [], signedCount: 0, rejectedCount: 0 }]));
-            for (const f of items) {
+            for (const f of visibleDayItems) {
               const roleSet = new Set(f.roles || []);
               let bucketId = 'unsigned';
               if (f.status === 'rejected') bucketId = 'rejected';
@@ -1463,14 +1977,11 @@ export default function Page() {
             return defs.map(def => buckets.get(def.id)).filter(g => g.files.length > 0);
           }
 
-          // ค่าเริ่มต้น: จัดกลุ่มตามโฟลเดอร์
           const map = new Map();
-          for (const f of items) {
+          for (const f of visibleDayItems) {
             const label = f.folderPath || 'โฟลเดอร์หลัก (PDF)';
             const key = `folder:${label}`;
-            if (!map.has(key)) {
-              map.set(key, { key, label, files: [], signedCount: 0, rejectedCount: 0, isFolder: true });
-            }
+            if (!map.has(key)) map.set(key, { key, label, files: [], signedCount: 0, rejectedCount: 0, isFolder: true });
             const g = map.get(key);
             g.files.push(f);
             if (f.status === 'completed') g.signedCount++;
@@ -1479,245 +1990,274 @@ export default function Page() {
           return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, 'th'));
         })();
 
+        const allGroupsCollapsed = docGroups.length > 0 && docGroups.every(g => !!dailyCollapsedGroups[g.key]);
+        const toggleAllGroups = () => {
+          const next = {};
+          if (!allGroupsCollapsed) {
+            for (const g of docGroups) next[g.key] = true;
+          }
+          setDailyCollapsedGroups(next);
+        };
+
+        const selectedIdSet = new Set(selectedBatch.map(x => x.id));
+        const allVisibleSelected = signableVisibleItems.length > 0 && signableVisibleItems.every(f => selectedIdSet.has(f.id));
+
+        const toggleDailyGroupFiles = files => {
+          const signable = files.filter(isSignableDaily);
+          if (!signable.length) return;
+          const allSelected = signable.every(f => selectedIdSet.has(f.id));
+          if (allSelected) {
+            const removeIds = new Set(signable.map(f => f.id));
+            setSelectedBatch(prev => prev.filter(x => !removeIds.has(x.id)));
+          } else {
+            selectFirstN(signable, signable.length);
+          }
+        };
+
         const renderDailyFileRow = f => {
           const uniqueRoles = [...new Set(f.roles || [])];
+          const signable = isSignableDaily(f);
+          const checked = selectedIdSet.has(f.id);
           return (
             <button
               key={f.id}
               type="button"
-              onClick={() => handleFileClick(f)}
-              className="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-teal-50/60 active:bg-teal-100/80 transition-colors"
+              onClick={() => (dailySelectMode && signable ? toggleBatchFile(f) : handleFileClick(f))}
+              className={`w-full text-left px-3 py-2 flex items-center gap-2.5 transition-colors ${
+                checked
+                  ? 'bg-blue-50/90 ring-1 ring-inset ring-blue-300'
+                  : dailySelectMode && !signable
+                    ? 'opacity-55 hover:bg-slate-50'
+                    : 'hover:bg-blue-50/60 active:bg-blue-100/80'
+              }`}
             >
-              <PdfIcon />
+              {dailySelectMode && (
+                signable ? (
+                  <input
+                    type="checkbox"
+                    readOnly
+                    checked={checked}
+                    aria-label={`เลือก ${f.name}`}
+                    className="accent-blue-900 w-4 h-4 shrink-0 pointer-events-none"
+                  />
+                ) : (
+                  <span className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )
+              )}
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-rose-50 text-rose-600 border border-rose-100 text-[9px] font-bold shrink-0">
+                PDF
+              </span>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-slate-800 truncate" title={f.name}>{f.name}</p>
+                <p className="text-[13px] font-medium text-slate-800 truncate leading-snug" title={f.name}>{f.name}</p>
                 {dailyGroupBy !== 'folder' && f.folderPath && (
-                  <p className="text-[10px] text-slate-400 truncate mt-0.5" title={f.folderPath}>
-                    {f.folderPath}
-                  </p>
+                  <p className="text-[10px] text-slate-400 truncate leading-tight" title={f.folderPath}>{f.folderPath}</p>
                 )}
-                <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                  {f.status === 'rejected' ? (
-                    <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                      ไม่อนุมัติ{f.rejection?.name ? ` (${f.rejection.name})` : ''}
-                    </span>
-                  ) : f.status === 'completed' ? (
-                    <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
-                      อนุมัติครบ
-                    </span>
-                  ) : (
-                    <>
-                      {(uniqueRoles as string[]).map(r => (
-                        <span key={r} className="inline-flex items-center rounded-md bg-teal-50 border border-teal-200/70 px-1.5 py-0.5 text-[10px] font-medium text-teal-800">
-                          {ROLES[r]}เซ็นแล้ว
-                        </span>
-                      ))}
-                      {!uniqueRoles.includes('HEAD') && (
-                        <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                          รอหัวหน้า
-                        </span>
-                      )}
-                      {!uniqueRoles.includes('PCQI') && (
-                        <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
-                          รอ PCQI
-                        </span>
-                      )}
-                    </>
-                  )}
-                  {f.lastAt && (
-                    <span className="text-[10px] text-slate-400 tabular-nums ml-0.5">
-                      {new Date(f.lastAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.
-                    </span>
-                  )}
-                </div>
               </div>
-              <ChevronRight />
+              <div className="flex items-center gap-1 shrink-0">
+                {!dailySelectMode && checked && (
+                  <span className="inline-flex items-center rounded-md bg-blue-900 px-1.5 py-0.5 text-[10px] font-semibold text-white whitespace-nowrap">
+                    เลือกแล้ว
+                  </span>
+                )}
+                {f.status === 'rejected' ? (
+                  <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 whitespace-nowrap">
+                    ไม่อนุมัติ
+                  </span>
+                ) : f.status === 'completed' ? (
+                  <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 whitespace-nowrap">
+                    อนุมัติครบ
+                  </span>
+                ) : (
+                  <>
+                    {!uniqueRoles.includes('HEAD') && (
+                      <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 whitespace-nowrap">
+                        รอหัวหน้า
+                      </span>
+                    )}
+                    {!uniqueRoles.includes('PCQI') && (
+                      <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800 whitespace-nowrap">
+                        รอ PCQI
+                      </span>
+                    )}
+                  </>
+                )}
+                {!dailySelectMode && <ChevronRight />}
+              </div>
             </button>
           );
         };
 
+        const shortDayLabel = dateStr => {
+          if (!dateStr || dateStr.length < 10) return dateStr || '-';
+          const day = Number(dateStr.slice(8, 10));
+          const month = MONTH_SHORT[dateStr.slice(5, 7)] || dateStr.slice(5, 7);
+          return `${day} ${month}`;
+        };
+
+        const shortYearLabel = yearStr => {
+          const y = Number(yearStr);
+          if (!Number.isFinite(y) || !y) return yearStr || '-';
+          return String(y + 543);
+        };
+
+        const shortYear2 = yearStr => shortYearLabel(yearStr).slice(-2);
+
+        const shortDateWithYear = dateStr => {
+          if (!dateStr || dateStr.length < 10) return dateStr || '-';
+          return `${shortDayLabel(dateStr)} ${shortYear2(dateStr.slice(0, 4))}`;
+        };
+
         return (
-          <main className="flex-1 min-h-0 w-full px-3 sm:px-6 py-3 sm:py-4 flex flex-col gap-3 overflow-hidden">
-            {/* แถบตัวกรอง: ปี / เดือน / วันที่ */}
-            <div className="shrink-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-slate-700">ปี:</span>
-                  <select
-                    aria-label="กรองตามปี"
-                    value={dailyYear}
-                    onChange={e => handleYearChange(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2.5 h-8 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                  >
-                    <option value="">ทุกปี</option>
-                    {dailyYears.map(y => (
-                      <option key={y} value={y}>{Number(y) + 543}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-slate-700">เดือน:</span>
-                  <select
-                    aria-label="กรองตามเดือน"
-                    value={dailyMonth}
-                    onChange={e => handleMonthChange(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2.5 h-8 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                  >
-                    <option value="">ทุกเดือน</option>
-                    {MONTHS.filter(([m]) => !dailyYear || monthsInSelectedYear.includes(m)).map(([m, label]) => (
-                      <option key={m} value={m}>{label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <span className="hidden sm:inline-block w-px h-5 bg-slate-200" aria-hidden="true" />
-
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-slate-700">วันที่:</span>
-                  <input
-                    type="date"
-                    aria-label="เลือกวันที่"
-                    value={activeDailyDate}
-                    onChange={e => selectDailyDate(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white px-2.5 h-8 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => selectDailyDate(todayBangkok())}
-                  className={ghostBtn + ' h-8 px-2.5 text-xs'}
-                >
-                  วันนี้
-                </button>
-
-                {(dailyYear || dailyMonth) && (
+          <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-2 overflow-hidden">
+            {/* มือถือ: แถบเลือกวันแนวนอนกระชับ คั่นด้วยเดือน/ปีย่อ */}
+            <div className="lg:hidden shrink-0 flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5">
+              {filteredDates.slice(0, 45).flatMap((d, idx, arr) => {
+                const active = activeDailyDate === d.date;
+                const ym = d.date.slice(0, 7);
+                const prevYm = idx > 0 ? arr[idx - 1].date.slice(0, 7) : '';
+                const nodes = [];
+                if (ym !== prevYm) {
+                  nodes.push(
+                    <span
+                      key={`hdr-${ym}`}
+                      className="shrink-0 inline-flex items-center px-2 h-7 rounded-lg bg-blue-50 text-blue-950 border border-blue-100 text-[10px] font-bold tracking-tight"
+                    >
+                      {MONTH_SHORT[d.date.slice(5, 7)] || d.date.slice(5, 7)} {shortYear2(d.date.slice(0, 4))}
+                    </span>
+                  );
+                }
+                const dotCls = active
+                  ? 'bg-white'
+                  : d.rejectedCount > 0
+                    ? 'bg-rose-500'
+                    : d.signedCount >= d.total && d.total > 0
+                      ? 'bg-emerald-500'
+                      : 'bg-amber-400';
+                nodes.push(
                   <button
+                    key={d.date}
                     type="button"
-                    onClick={() => { setDailyYear(''); setDailyMonth(''); }}
-                    className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-500 px-2.5 h-8 text-xs font-medium transition-colors"
-                    title="ล้างตัวกรองปีและเดือน"
+                    onClick={() => selectDailyDate(d.date)}
+                    title={`${shortDateWithYear(d.date)} · ${fmtNum(d.total)} รายการ`}
+                    className={`shrink-0 rounded-lg border px-2 h-7 text-[11px] flex items-center gap-1.5 tabular-nums transition-colors ${
+                      active
+                        ? 'bg-blue-900 text-white border-blue-900 shadow-sm font-semibold'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50/60'
+                    }`}
                   >
-                    ล้าง
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} aria-hidden="true" />
+                    <span>{shortDayLabel(d.date)}</span>
+                    <span className={`px-1 rounded text-[10px] font-bold ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                      {fmtNum(d.total)}
+                    </span>
                   </button>
-                )}
-              </div>
-
-              <span className="text-xs text-slate-500 tabular-nums">
-                {dailyYear || dailyMonth
-                  ? `${dailyMonth ? `${MONTH_FULL[dailyMonth]} ` : ''}${dailyYear ? Number(dailyYear) + 543 : 'ทุกปี'} · ${fmtNum(filteredDates.length)} วัน · ${fmtNum(filteredTotalFiles)} ไฟล์`
-                  : `${dailyData.selectedDate ? formatThaiDate(dailyData.selectedDate) : '-'} · ${fmtNum(dailyData.items.length)} ไฟล์`}
-              </span>
+                );
+                return nodes;
+              })}
+              {!filteredDates.length && !dailyLoading && (
+                <span className="text-xs text-slate-400 px-1">ไม่มีวันที่ในช่วงที่เลือก</span>
+              )}
             </div>
 
-            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-3 gap-3 overflow-hidden">
-              {/* ซ้าย: รายชื่อแยกตาม ปี -> เดือน -> วัน */}
-              <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-[160px] max-h-60 lg:max-h-none overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
-                  <h3 className="text-xs font-bold text-slate-800">แยกตามปี / เดือน / วัน</h3>
-                  <span className="text-[10px] font-medium text-slate-500 bg-slate-100 rounded-md px-1.5 py-0.5 tabular-nums">
-                    {fmtNum(filteredDates.length)} วัน
-                  </span>
+            {/* เนื้อหาหลัก: แถบวันย่อแบ่ง ปี > เดือน ด้านซ้าย (คอม) + รายการเอกสารด้านขวา */}
+            <div className="flex-1 min-h-0 flex gap-2.5 overflow-hidden">
+              <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
+                <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-bold text-slate-800 truncate">วันที่ทั้งหมด</span>
+                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 rounded px-1.5 py-0.5 tabular-nums shrink-0">
+                      {fmtNum(filteredDates.length)} วัน
+                    </span>
+                  </div>
+                  {dailyYearGroups.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={toggleAllPeriods}
+                      className="text-[10px] font-medium text-blue-900 hover:text-blue-950 hover:bg-blue-50 rounded px-1.5 py-0.5 shrink-0"
+                    >
+                      {allPeriodsCollapsed ? 'ขยาย' : 'ย่อ'}
+                    </button>
+                  )}
                 </div>
                 <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-2 space-y-2">
                   {dailyLoading && !allDates.length ? (
-                    <p className="p-4 text-center text-xs text-slate-400">กำลังโหลดข้อมูลรายวัน…</p>
-                  ) : dailyTree.length === 0 ? (
-                    <p className="p-4 text-center text-xs text-slate-400">ไม่พบบันทึกเอกสารในช่วงที่เลือก</p>
-                  ) : dailyTree.map(yGroup => {
-                    const yCollapsed = !!dailyCollapsedPeriods[`y:${yGroup.year}`];
+                    <p className="p-4 text-center text-xs text-slate-400">กำลังโหลด…</p>
+                  ) : dailyYearGroups.length === 0 ? (
+                    <p className="p-4 text-center text-xs text-slate-400">ไม่พบข้อมูลในช่วงที่เลือก</p>
+                  ) : dailyYearGroups.map(yg => {
+                    const yearCollapsed = !!dailyCollapsedPeriods[yg.key];
                     return (
-                      <div key={yGroup.year} className="rounded-xl border border-slate-200/70 overflow-hidden bg-slate-50/40">
+                      <div key={yg.key} className="space-y-1">
                         <button
                           type="button"
-                          onClick={() => togglePeriod(`y:${yGroup.year}`)}
-                          className="w-full px-3 py-2 bg-slate-100/80 hover:bg-slate-100 flex items-center justify-between gap-2 text-left transition-colors"
+                          onClick={() => togglePeriod(yg.key)}
+                          className="w-full px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/70 flex items-center justify-between gap-1.5 text-left transition-colors"
                         >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <svg className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform ${yCollapsed ? '-rotate-90' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                              <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.168l3.71-3.938a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clipRule="evenodd" />
-                            </svg>
-                            <span className="text-xs font-bold text-slate-800">ปี {Number(yGroup.year) + 543}</span>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold tabular-nums">
-                            <span className="px-1.5 py-0.5 rounded-md bg-white text-slate-700 border border-slate-200/70">
-                              {fmtNum(yGroup.total)}
+                          <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
+                            <span className="text-[9px] text-slate-400">{yearCollapsed ? '▸' : '▾'}</span>
+                            <span>ปี {shortYearLabel(yg.year)}</span>
+                          </span>
+                          <div className="flex items-center gap-1 text-[10px] font-semibold tabular-nums shrink-0">
+                            <span className="text-slate-400">{yg.months.length} ด.</span>
+                            <span className="px-1.5 rounded bg-white border border-slate-200/80 text-slate-700">
+                              {fmtNum(yg.total)}
                             </span>
-                            {yGroup.signedCount > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800">
-                                ✓ {fmtNum(yGroup.signedCount)}
-                              </span>
-                            )}
-                            {yGroup.rejectedCount > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700">
-                                × {fmtNum(yGroup.rejectedCount)}
-                              </span>
-                            )}
                           </div>
                         </button>
-
-                        {!yCollapsed && (
-                          <div className="p-1.5 space-y-1.5">
-                            {yGroup.months.map(mGroup => {
-                              const mCollapsed = !!dailyCollapsedPeriods[`m:${mGroup.key}`];
+                        {!yearCollapsed && (
+                          <div className="ml-2 pl-2 border-l border-slate-200/80 space-y-1.5 pt-0.5">
+                            {yg.months.map(mg => {
+                              const monthCollapsed = !!dailyCollapsedPeriods[mg.key];
                               return (
-                                <div key={mGroup.key} className="rounded-lg bg-white border border-slate-100 overflow-hidden">
+                                <div key={mg.key} className="space-y-1">
                                   <button
                                     type="button"
-                                    onClick={() => togglePeriod(`m:${mGroup.key}`)}
-                                    className="w-full px-2.5 py-1.5 hover:bg-slate-50 flex items-center justify-between gap-2 text-left transition-colors"
+                                    onClick={() => togglePeriod(mg.key)}
+                                    className="w-full px-1.5 py-0.5 rounded-md hover:bg-blue-50/70 flex items-center justify-between gap-1 text-left transition-colors"
                                   >
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <svg className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${mCollapsed ? '-rotate-90' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                                        <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.168l3.71-3.938a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clipRule="evenodd" />
-                                      </svg>
-                                      <span className="text-[11px] font-semibold text-teal-800 truncate">
-                                        {MONTH_FULL[mGroup.month] || mGroup.month} ({fmtNum(mGroup.days.length)} วัน)
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center gap-1 shrink-0 text-[10px] font-semibold tabular-nums">
-                                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{fmtNum(mGroup.total)}</span>
-                                      {mGroup.signedCount > 0 && (
-                                        <span className="px-1 py-0.5 rounded bg-emerald-50 text-emerald-800">✓{fmtNum(mGroup.signedCount)}</span>
-                                      )}
-                                      {mGroup.rejectedCount > 0 && (
-                                        <span className="px-1 py-0.5 rounded bg-rose-50 text-rose-700">×{fmtNum(mGroup.rejectedCount)}</span>
-                                      )}
+                                    <span className="text-[11px] font-bold text-blue-950 flex items-center gap-1 truncate">
+                                      <span className="text-[9px] text-blue-600">{monthCollapsed ? '▸' : '▾'}</span>
+                                      <span>{MONTH_SHORT[mg.month] || mg.month}</span>
+                                      <span className="text-[10px] font-normal text-slate-400">({mg.days.length})</span>
+                                    </span>
+                                    <div className="flex items-center gap-1 text-[10px] font-semibold tabular-nums shrink-0">
+                                      {mg.signed > 0 && <span className="text-emerald-700">✓{fmtNum(mg.signed)}</span>}
+                                      {mg.rejected > 0 && <span className="text-rose-600">×{fmtNum(mg.rejected)}</span>}
+                                      <span className="text-slate-500">{fmtNum(mg.total)}</span>
                                     </div>
                                   </button>
-
-                                  {!mCollapsed && (
-                                    <div className="px-1.5 pb-1.5 pt-0.5 space-y-1">
-                                      {mGroup.days.map(d => {
+                                  {!monthCollapsed && (
+                                    <div className="grid grid-cols-2 gap-1">
+                                      {mg.days.map(d => {
                                         const active = activeDailyDate === d.date;
+                                        const allDone = d.total > 0 && d.signedCount >= d.total && d.rejectedCount === 0;
+                                        const dotCls = active
+                                          ? 'bg-white'
+                                          : d.rejectedCount > 0
+                                            ? 'bg-rose-500'
+                                            : allDone
+                                              ? 'bg-emerald-500'
+                                              : 'bg-amber-400';
+                                        const tooltip = `${shortDateWithYear(d.date)} · รวม ${fmtNum(d.total)}${d.signedCount > 0 ? ` · อนุมัติครบ ${fmtNum(d.signedCount)}` : ''}${d.rejectedCount > 0 ? ` · ไม่อนุมัติ ${fmtNum(d.rejectedCount)}` : ''}`;
                                         return (
                                           <button
                                             key={d.date}
                                             type="button"
-                                            onClick={() => { setDailyDate(d.date); loadDaily(d.date); }}
-                                            className={`w-full text-left rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors ${
+                                            onClick={() => selectDailyDate(d.date)}
+                                            title={tooltip}
+                                            className={`rounded-lg border px-1.5 h-7 flex items-center justify-between gap-1 text-[11px] tabular-nums transition-colors ${
                                               active
-                                                ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-                                                : 'bg-white text-slate-700 border-transparent hover:bg-teal-50/60'
+                                                ? 'bg-blue-900 text-white border-blue-900 font-semibold shadow-sm'
+                                                : 'bg-slate-50/60 hover:bg-blue-50 border-slate-200/70 hover:border-blue-200 text-slate-700'
                                             }`}
                                           >
-                                            <span className="text-xs font-medium truncate">{formatThaiDate(d.date)}</span>
-                                            <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold tabular-nums">
-                                              <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
-                                                {fmtNum(d.total)}
-                                              </span>
-                                              {d.signedCount > 0 && (
-                                                <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-emerald-400/30 text-white' : 'bg-emerald-50 text-emerald-800'}`}>
-                                                  ✓ {fmtNum(d.signedCount)}
-                                                </span>
-                                              )}
-                                              {d.rejectedCount > 0 && (
-                                                <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-rose-400/30 text-white' : 'bg-rose-50 text-rose-700'}`}>
-                                                  × {fmtNum(d.rejectedCount)}
-                                                </span>
-                                              )}
-                                            </div>
+                                            <span className="flex items-center gap-1 min-w-0">
+                                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} aria-hidden="true" />
+                                              <span className="truncate">{shortDayLabel(d.date)}</span>
+                                            </span>
+                                            <span className={`text-[10px] font-bold shrink-0 ${active ? 'text-blue-100' : 'text-slate-500'}`}>
+                                              {fmtNum(d.total)}
+                                            </span>
                                           </button>
                                         );
                                       })}
@@ -1732,95 +2272,194 @@ export default function Page() {
                     );
                   })}
                 </div>
-              </section>
+                <div className="px-3 py-1.5 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between text-[10px] text-slate-500 shrink-0">
+                  <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />รอ</span>
+                  <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />ครบ</span>
+                  <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-rose-500" />ไม่ผ่าน</span>
+                </div>
+              </aside>
 
-              {/* ขวา: เอกสารในวันที่เลือก (จัดกลุ่มได้) */}
-              <section className="lg:col-span-2 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-0 overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              {/* รายการเอกสารในวันที่เลือก */}
+              <section className="flex-1 min-w-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-0 overflow-hidden">
+                <div className="px-3 py-2 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <h3 className="text-xs font-bold text-slate-800 truncate">
-                      เอกสารวันที่ {formatThaiDate(activeDailyDate)}
+                    <h3 className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                      {formatThaiDate(activeDailyDate)}
                     </h3>
                     <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                      {fmtNum(dailyData.items.length)} รายการ
-                      {dailyGroupBy !== 'none' && docGroups.length > 0 ? ` · ${fmtNum(docGroups.length)} กลุ่ม` : ''}
+                      {fmtNum(visibleDayItems.length)} รายการ
                     </span>
                   </div>
-                  <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 gap-0.5 shrink-0" role="group" aria-label="จัดกลุ่มเอกสาร">
-                    {[
-                      { id: 'folder', label: 'ตามโฟลเดอร์' },
-                      { id: 'status', label: 'ตามสถานะ' },
-                      { id: 'none', label: 'ทั้งหมด' }
-                    ].map(opt => (
+                  <div className="flex items-center gap-1.5 w-full sm:w-auto">
+                    <div className="relative flex-1 sm:w-44 min-w-0">
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none">
+                        <SearchIcon />
+                      </span>
+                      <input
+                        value={dailyQuery}
+                        onChange={e => setDailyQuery(e.target.value)}
+                        placeholder="ค้นหาชื่อไฟล์/โฟลเดอร์…"
+                        className="w-full rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white pl-7 pr-6 h-7 text-[11px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                      />
+                      {dailyQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setDailyQuery('')}
+                          aria-label="ล้างคำค้นหา"
+                          className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs px-1"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                    <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 gap-0.5 shrink-0" role="group" aria-label="จัดกลุ่มเอกสาร">
+                      {[
+                        { id: 'folder', label: 'โฟลเดอร์' },
+                        { id: 'status', label: 'สถานะ' },
+                        { id: 'none', label: 'ทั้งหมด' }
+                      ].map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDailyGroupBy(opt.id)}
+                          className={`px-2 h-6 rounded-md text-[11px] font-medium transition-colors ${
+                            dailyGroupBy === opt.id
+                              ? 'bg-white text-blue-950 shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    {dailyGroupBy !== 'none' && docGroups.length > 1 && (
                       <button
-                        key={opt.id}
                         type="button"
-                        onClick={() => setDailyGroupBy(opt.id)}
-                        className={`px-2.5 h-7 rounded-md text-[11px] font-medium transition-colors ${
-                          dailyGroupBy === opt.id
-                            ? 'bg-white text-teal-800 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                        onClick={toggleAllGroups}
+                        title={allGroupsCollapsed ? 'ขยายทุกกลุ่ม' : 'ย่อทุกกลุ่ม'}
+                        className="hidden sm:inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2 h-7 text-[11px] text-slate-600 shrink-0"
                       >
-                        {opt.label}
+                        {allGroupsCollapsed ? 'ขยายทั้งหมด' : 'ย่อทั้งหมด'}
                       </button>
-                    ))}
+                    )}
                   </div>
                 </div>
+
+                {(dailySelectMode || selectedBatch.length > 0) && (
+                  <div className="px-3 py-1.5 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {dailySelectMode && signableVisibleItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleDailyGroupFiles(signableVisibleItems)}
+                          className="rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors"
+                        >
+                          {allVisibleSelected ? 'ยกเลิกทั้งหมด' : `เลือกทั้งวัน (${fmtNum(signableVisibleItems.length)})`}
+                        </button>
+                      )}
+                      {selectedBatch.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBatch([])}
+                          className="rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-600 whitespace-nowrap transition-colors"
+                        >
+                          ล้างที่เลือก
+                        </button>
+                      )}
+                      {dailySelectMode && signableVisibleItems.length === 0 && (
+                        <span className="text-[11px] text-slate-500">ไม่มีเอกสารที่รอเซ็นในรายการนี้</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!selectedBatch.length}
+                      onClick={() => {
+                        setDailySelectMode(false);
+                        setTab('batch');
+                      }}
+                      className="inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 h-7 text-[11px] font-semibold disabled:opacity-40 shadow-sm whitespace-nowrap tabular-nums transition-colors"
+                    >
+                      เซ็นเอกสาร ({fmtNum(selectedBatch.length)})
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex-1 min-h-0 overflow-y-auto thin-scroll">
                   {dailyLoading ? (
-                    <div className="p-8 text-center text-xs text-teal-700 flex items-center justify-center gap-2">
+                    <div className="p-8 text-center text-xs text-blue-900 flex items-center justify-center gap-2">
                       <RefreshIcon spin />
                       <span>กำลังโหลดรายการเอกสาร…</span>
                     </div>
-                  ) : dailyData.items.length === 0 ? (
+                  ) : visibleDayItems.length === 0 ? (
                     <div className="p-10 text-center text-xs text-slate-400">
-                      ไม่มีบันทึกเอกสารในวันที่เลือก
+                      {dayItems.length === 0 ? 'ไม่มีเอกสารในวันที่เลือก' : 'ไม่พบเอกสารตามตัวกรองที่เลือก'}
                     </div>
                   ) : dailyGroupBy === 'none' ? (
                     <div className="divide-y divide-slate-100">
-                      {dailyData.items.map(renderDailyFileRow)}
+                      {visibleDayItems.map(renderDailyFileRow)}
                     </div>
                   ) : (
-                    <div className="p-2.5 space-y-2.5">
+                    <div className="p-2 space-y-1.5">
                       {docGroups.map(g => {
                         const collapsed = !!dailyCollapsedGroups[g.key];
+                        const groupSignable = g.files.filter(isSignableDaily);
+                        const groupSelectedCount = groupSignable.filter(f => selectedIdSet.has(f.id)).length;
+                        const groupAllSelected = groupSignable.length > 0 && groupSelectedCount === groupSignable.length;
+                        const groupSomeSelected = groupSelectedCount > 0 && !groupAllSelected;
                         return (
                           <div key={g.key} className="rounded-xl border border-slate-200/80 overflow-hidden bg-white">
-                            <button
-                              type="button"
-                              onClick={() => toggleDocGroup(g.key)}
-                              className="w-full px-3.5 py-2 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-100 flex items-center justify-between gap-2 text-left transition-colors"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <svg className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${collapsed ? '-rotate-90' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                                  <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.168l3.71-3.938a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clipRule="evenodd" />
-                                </svg>
-                                {g.isFolder ? (
-                                  <FolderIcon />
-                                ) : (
-                                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${g.dot}`} aria-hidden="true" />
+                            <div className="w-full px-3 py-1.5 bg-slate-50/90 hover:bg-slate-100/80 flex items-center justify-between gap-2 transition-colors">
+                              <div className="flex-1 min-w-0 flex items-center gap-2.5">
+                                {dailySelectMode && (
+                                  groupSignable.length > 0 ? (
+                                    <input
+                                      type="checkbox"
+                                      checked={groupAllSelected}
+                                      ref={el => {
+                                        if (el) el.indeterminate = groupSomeSelected;
+                                      }}
+                                      onChange={() => toggleDailyGroupFiles(groupSignable)}
+                                      title={groupAllSelected ? `ยกเลิกทั้งกลุ่ม ${g.label}` : `เลือกทั้งกลุ่ม ${g.label} (${fmtNum(groupSignable.length)} ไฟล์)`}
+                                      aria-label={`เลือกทั้งกลุ่ม ${g.label}`}
+                                      className="accent-blue-900 w-4 h-4 shrink-0 cursor-pointer"
+                                    />
+                                  ) : (
+                                    <span className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                  )
                                 )}
-                                <span className="text-xs font-bold text-slate-800 truncate" title={g.label}>{g.label}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDocGroup(g.key)}
+                                  className="flex-1 min-w-0 flex items-center gap-1.5 text-left"
+                                >
+                                  <span className="text-[10px] text-slate-400 shrink-0">{collapsed ? '▸' : '▾'}</span>
+                                  {g.isFolder ? (
+                                    <FolderIcon />
+                                  ) : (
+                                    <span className={`w-2 h-2 rounded-full shrink-0 ${g.dot}`} aria-hidden="true" />
+                                  )}
+                                  <span className="text-xs font-bold text-slate-800 truncate" title={g.label}>{g.label}</span>
+                                </button>
                               </div>
                               <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold tabular-nums">
-                                <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200/80 text-slate-700">
-                                  {fmtNum(g.files.length)} ไฟล์
-                                </span>
-                                {g.isFolder && g.signedCount > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800">
-                                    ✓ {fmtNum(g.signedCount)}
+                                {dailySelectMode && groupSelectedCount > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-blue-900 text-white">
+                                    {fmtNum(groupSelectedCount)}/{fmtNum(groupSignable.length)}
                                   </span>
+                                )}
+                                {g.isFolder && g.signedCount > 0 && (
+                                  <span className="px-1 py-0.5 rounded bg-emerald-50 text-emerald-800">✓{g.signedCount}</span>
                                 )}
                                 {g.isFolder && g.rejectedCount > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700">
-                                    × {fmtNum(g.rejectedCount)}
-                                  </span>
+                                  <span className="px-1 py-0.5 rounded bg-rose-50 text-rose-700">×{g.rejectedCount}</span>
                                 )}
+                                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200/80 text-slate-700">
+                                  {fmtNum(g.files.length)}
+                                </span>
                               </div>
-                            </button>
+                            </div>
                             {!collapsed && (
-                              <div className="divide-y divide-slate-100">
+                              <div className="divide-y divide-slate-100 border-t border-slate-100">
                                 {g.files.map(renderDailyFileRow)}
                               </div>
                             )}
@@ -1832,352 +2471,197 @@ export default function Page() {
                 </div>
               </section>
             </div>
+            {msg && (
+              <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
+                <div role="status" className="pointer-events-auto text-xs font-medium text-white bg-blue-950/92 backdrop-blur-md border border-blue-950 rounded-full shadow-lg px-3.5 py-1.5 flex items-center gap-2.5">
+                  <span>{msg}</span>
+                  <button className="text-blue-200 hover:text-white font-semibold leading-none" onClick={() => setMsg('')} aria-label="ปิดแจ้งเตือน">×</button>
+                </div>
+              </div>
+            )}
           </main>
         );
       })()}
 
       {tab === 'profile' && (
-        <main className="flex-1 min-h-0 w-full px-3 sm:px-6 py-3 sm:py-4 overflow-y-auto thin-scroll space-y-3">
-          <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-600 to-teal-800 text-white text-xl font-bold grid place-items-center shrink-0 shadow-sm">
-              {(user.name || user.username || 'U').slice(0, 1).toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900 truncate">{user.name}</h2>
-              <p className="text-xs text-slate-500 truncate">ชื่อผู้ใช้: {user.username}</p>
-              <span className="inline-flex items-center rounded-lg bg-teal-50 border border-teal-200/80 px-2 py-0.5 text-[11px] font-medium text-teal-800 mt-1">
-                {ROLES[user.role]}
-              </span>
-            </div>
-          </section>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
-
-          <form onSubmit={saveProfile} className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">ตั้งค่าข้อมูลผู้ใช้</h3>
-              <span className="text-[11px] text-slate-400">บันทึกลงฐานข้อมูลอัตโนมัติ</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <label className="block space-y-1">
-                <span className="text-slate-600 font-medium">ชื่อ</span>
-                <input
-                  className={fieldCls}
-                  placeholder="กรอกชื่อ"
-                  value={profileForm.firstName}
-                  onChange={e => setProfileForm(f => ({ ...f, firstName: e.target.value }))}
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-slate-600 font-medium">นามสกุล</span>
-                <input
-                  className={fieldCls}
-                  placeholder="กรอกนามสกุล"
-                  value={profileForm.lastName}
-                  onChange={e => setProfileForm(f => ({ ...f, lastName: e.target.value }))}
-                />
-              </label>
-              <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2">
-                <p className="text-slate-400 text-[10px]">ชื่อผู้ใช้</p>
-                <p className="font-medium text-slate-800 mt-0.5">{user.username}</p>
+        <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 overflow-y-auto thin-scroll space-y-2.5 sm:space-y-3">
+          {/* แถบข้อมูลบัญชี + ปุ่มออกจากระบบในแถวเดียว กระชับ */}
+          <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-blue-900 text-white text-base sm:text-lg font-bold grid place-items-center shrink-0 shadow-sm">
+                {(user.name || user.username || 'U').slice(0, 1).toUpperCase()}
               </div>
-              <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2">
-                <p className="text-slate-400 text-[10px]">บทบาท</p>
-                <p className="font-medium text-slate-800 mt-0.5">{ROLES[user.role]}</p>
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate leading-tight">{user.name}</h2>
+                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                  <span className="text-[11px] text-slate-500 truncate">@{user.username}</span>
+                  <span className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200/80 px-1.5 py-0 text-[10px] font-semibold text-blue-950 leading-[16px]">
+                    {ROLES[user.role]}
+                  </span>
+                </div>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <p role="status" className={`text-xs font-medium min-h-4 ${profileMsg.includes('ไม่') ? 'text-rose-600' : 'text-teal-700'}`}>
-                {profileMsg}
-              </p>
-              <button type="submit" disabled={profileSaving} className={primaryBtn + ' h-9 px-4 text-xs shrink-0'}>
-                {profileSaving ? 'กำลังบันทึก…' : 'บันทึกข้อมูล'}
-              </button>
-            </div>
-          </form>
-
-          <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">ลายเซ็นที่บันทึกไว้ ({savedSigs.length}/3)</h3>
-              <button
-                type="button"
-                disabled={savedSigs.length >= 3}
-                onClick={() => setProfilePadOpen(true)}
-                className={ghostBtn + ' h-8 px-3 text-xs text-teal-800 border-teal-200 hover:bg-teal-50 disabled:text-slate-400 disabled:border-slate-200 disabled:hover:bg-white'}
-              >
-                {savedSigs.length >= 3 ? 'เต็มแล้ว (3/3)' : '+ เพิ่มลายเซ็น'}
-              </button>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {[0, 1, 2].map(idx => {
-                const item = savedSigs[idx];
-                return item ? (
-                  <div key={idx} className="relative h-20 rounded-xl border border-slate-200 bg-slate-50/70 p-2 flex items-center justify-center">
-                    <img src={item} alt={`ลายเซ็น ${idx + 1}`} className="max-h-full max-w-full object-contain" />
-                    <button
-                      type="button"
-                      onClick={() => setDeleteProfileSigIdx(idx)}
-                      aria-label={`ลบลายเซ็นที่ ${idx + 1}`}
-                      className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs leading-none grid place-items-center shadow-sm"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setProfilePadOpen(true)}
-                    className="h-20 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 hover:bg-teal-50/50 hover:border-teal-300 grid place-items-center text-[11px] text-slate-400 hover:text-teal-700"
-                  >
-                    + ว่าง {idx + 1}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-[11px] text-slate-400">
-              {savedSigs.length >= 3
-                ? 'ลายเซ็นครบ 3/3 แล้ว กรุณาลบของเดิมก่อนเพิ่มลายเซ็นใหม่'
-                : 'ลายเซ็นที่บันทึกที่นี่จะซิงค์กับฐานข้อมูลและใช้ได้ทั้งคอมและมือถือ'}
-            </p>
-          </section>
-
-          <section className="sm:hidden rounded-2xl bg-white border border-rose-200/80 shadow-sm p-4 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-bold text-rose-700">ออกจากระบบ</h3>
-              <p className="text-xs text-slate-500">ออกจากบัญชี {user.username} บนอุปกรณ์นี้</p>
-            </div>
-            <button type="button" onClick={() => setLogoutConfirm(true)} className={dangerBtn + ' shrink-0'}>
-              ออกจากระบบ
+            <button
+              type="button"
+              onClick={() => setLogoutConfirm(true)}
+              className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 active:scale-[0.98] text-rose-700 font-semibold px-3 h-8 text-xs whitespace-nowrap transition-colors"
+            >
+              <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
+              </svg>
+              <span>ออกจากระบบ</span>
             </button>
           </section>
+
+          {/* 2 การ์ดหลักคู่กันบนคอม / เรียงกระชับบนมือถือ */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
+            <form onSubmit={saveProfile} className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3.5 sm:p-4 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[13px] sm:text-sm font-bold text-slate-900">ตั้งค่าชื่อเฉพาะผู้ใช้</h3>
+                <span className="text-[10px] text-slate-400 shrink-0">แยกตามบัญชี</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <label className="col-span-2 block space-y-1">
+                  <span className="text-[11px] text-slate-600 font-medium">ชื่อที่แสดงในระบบ</span>
+                  <input
+                    className={fieldCls + ' h-9 text-xs'}
+                    placeholder="เว้นว่างเพื่อใช้ชื่อ-นามสกุลด้านล่าง"
+                    value={profileForm.displayName}
+                    onChange={e => setProfileForm(f => ({ ...f, displayName: e.target.value }))}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-slate-600 font-medium">ชื่อจริง</span>
+                  <input
+                    className={fieldCls + ' h-9 text-xs'}
+                    placeholder="กรอกชื่อ"
+                    value={profileForm.firstName}
+                    onChange={e => setProfileForm(f => ({ ...f, firstName: e.target.value }))}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-slate-600 font-medium">นามสกุล</span>
+                  <input
+                    className={fieldCls + ' h-9 text-xs'}
+                    placeholder="กรอกนามสกุล"
+                    value={profileForm.lastName}
+                    onChange={e => setProfileForm(f => ({ ...f, lastName: e.target.value }))}
+                  />
+                </label>
+              </div>
+
+              <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+                <p role="status" className={`text-[11px] font-medium truncate min-h-4 ${profileMsg.includes('ไม่') ? 'text-rose-600' : 'text-emerald-700'}`}>
+                  {profileMsg}
+                </p>
+                <button
+                  type="submit"
+                  disabled={profileSaving}
+                  className="shrink-0 inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold px-4 h-8 text-xs shadow-sm disabled:opacity-40 whitespace-nowrap transition-colors"
+                >
+                  {profileSaving ? 'กำลังบันทึก…' : 'บันทึกข้อมูล'}
+                </button>
+              </div>
+            </form>
+
+            <section className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3.5 sm:p-4 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[13px] sm:text-sm font-bold text-slate-900">ลายเซ็นที่บันทึกไว้ ({savedSigs.length}/3)</h3>
+                <button
+                  type="button"
+                  disabled={savedSigs.length >= 3}
+                  onClick={() => setProfilePadOpen(true)}
+                  className="shrink-0 inline-flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold px-2.5 h-7 text-[11px] whitespace-nowrap disabled:opacity-45 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 transition-colors"
+                >
+                  {savedSigs.length >= 3 ? 'เต็มแล้ว' : '+ เพิ่ม'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {[0, 1, 2].map(idx => {
+                  const item = savedSigs[idx];
+                  return item ? (
+                    <div key={idx} className="relative h-[68px] sm:h-20 rounded-xl border border-slate-200 bg-slate-50/70 p-1.5 flex items-center justify-center">
+                      <img src={item} alt={`ลายเซ็น ${idx + 1}`} className="max-h-full max-w-full object-contain" />
+                      <button
+                        type="button"
+                        onClick={() => setDeleteProfileSigIdx(idx)}
+                        aria-label={`ลบลายเซ็นที่ ${idx + 1}`}
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs leading-none grid place-items-center shadow-sm"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setProfilePadOpen(true)}
+                      className="h-[68px] sm:h-20 rounded-xl border border-dashed border-slate-300 bg-slate-50/40 hover:bg-blue-50/50 hover:border-blue-300 grid place-items-center text-[11px] font-medium text-slate-400 hover:text-blue-900 transition-colors"
+                    >
+                      + ว่าง
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p className="mt-auto text-[11px] text-slate-400 leading-snug">
+                {savedSigs.length >= 3
+                  ? 'ครบ 3/3 แล้ว กรุณาลบของเดิมก่อนเพิ่มใหม่'
+                  : `ซิงค์กับหน้าเซ็นเอกสารเฉพาะบัญชี @${user.username}`}
+              </p>
+            </section>
           </div>
         </main>
       )}
 
       {tab === 'docs' && (
-      <main className="flex-1 min-h-0 w-full px-3 sm:px-6 py-3 sm:py-4 flex flex-col gap-2">
-        <div className="shrink-0 rounded-xl sm:rounded-2xl bg-white/95 backdrop-blur border border-slate-200/80 shadow-sm px-2.5 py-2 space-y-1.5">
-          <div className="flex items-center gap-1.5">
-            {breadcrumbs.length > 1 && (
-              <button
-                type="button"
-                aria-label="ย้อนกลับหนึ่งชั้น"
-                title={`กลับไปที่ ${breadcrumbs[breadcrumbs.length - 2].name}`}
-                onClick={() => openFolder(breadcrumbs[breadcrumbs.length - 2].id)}
-                className="shrink-0 w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-200 hover:text-teal-800 text-slate-600 grid place-items-center"
-              >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                  <path fillRule="evenodd" d="M12.78 15.78a.75.75 0 0 1-1.06 0l-5.25-5.25a.75.75 0 0 1 0-1.06l5.25-5.25a.75.75 0 1 1 1.06 1.06L8.06 10l4.72 4.72a.75.75 0 0 1 0 1.06Z" clipRule="evenodd" />
-                </svg>
-              </button>
-            )}
-
-            <nav
-              aria-label="ตำแหน่งโฟลเดอร์"
-              className="flex-1 min-w-0 flex items-center justify-start gap-0.5 overflow-hidden rounded-lg border border-slate-200/70 bg-slate-50/80 px-1.5 h-7 text-[11px] sm:text-xs"
-            >
-              {breadcrumbs.length > 0 ? breadcrumbs.map((b, i) => {
-                const isLast = i === breadcrumbs.length - 1;
-                const isFirst = i === 0;
-                return (
-                  <span key={b.id} className={`flex items-center gap-0.5 ${isLast ? 'min-w-0 flex-1' : 'min-w-0 shrink'}`}>
-                    {i > 0 && <ChevronRight />}
-                    <button
-                      type="button"
-                      title={b.name}
-                      onClick={() => !isLast && openFolder(b.id)}
-                      className={`inline-flex items-center gap-1 rounded-md px-1.5 h-5 min-w-0 max-w-full whitespace-nowrap ${
-                        isLast
-                          ? 'bg-white border border-teal-200/80 text-teal-800 font-semibold shadow-[0_1px_1px_rgba(0,0,0,0.03)] cursor-default'
-                          : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                      }`}
-                    >
-                      {isFirst && (
-                        <svg className="w-3 h-3 shrink-0 text-teal-700" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                          <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3h3.379a2.5 2.5 0 0 1 1.768.732l.621.622a1 1 0 0 0 .707.292H15.5A2.5 2.5 0 0 1 18 7.146V14.5A2.5 2.5 0 0 1 15.5 17h-11A2.5 2.5 0 0 1 2 14.5v-9Z" />
-                        </svg>
-                      )}
-                      <span className="truncate">{b.name}</span>
-                    </button>
-                  </span>
-                );
-              }) : (
-                <span className="px-1.5 text-slate-400">PDF</span>
-              )}
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <div className="relative flex-1 min-w-0">
-              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
-                <SearchIcon />
-              </span>
-              <input
-                className="w-full rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white pl-8 pr-7 h-8 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition-colors"
-                placeholder="ค้นหาโฟลเดอร์หรือไฟล์ PDF…"
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-              />
-              {query && (
-                <button
-                  type="button"
-                  aria-label="ล้างคำค้นหา"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 grid place-items-center text-xs"
-                  onClick={() => setQuery('')}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-
-            {/* มือถือ: ปุ่มเปิดตัวกรอง + ปุ่มเลือกหลายไฟล์ อยู่แถวเดียวกันนิ่งๆ */}
+      <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-2">
+        {/* มือถือ: ช่องค้นหาสั้นๆ ใต้แถบบน */}
+        <div className="sm:hidden shrink-0 relative">
+          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+            <SearchIcon />
+          </span>
+          <input
+            className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-7 h-9 text-xs text-slate-900 placeholder:text-slate-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800"
+            placeholder="ค้นหาโฟลเดอร์หรือไฟล์ PDF…"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+          />
+          {query && (
             <button
               type="button"
-              onClick={() => setFilterOpen(true)}
-              className={`sm:hidden shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border px-2.5 h-8 text-xs font-medium whitespace-nowrap transition-colors ${
-                filterYear || filterMonth || sortBy !== 'name_asc' || statusFilter !== 'all'
-                  ? 'bg-teal-50 border-teal-300 text-teal-900'
-                  : 'bg-slate-50 border-slate-200 text-slate-700'
-              }`}
-              title="ตัวกรอง"
+              aria-label="ล้างคำค้นหา"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 grid place-items-center text-xs"
+              onClick={() => setQuery('')}
             >
-              <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" />
-              </svg>
-              <span>กรอง</span>
-              {(filterYear || filterMonth || statusFilter !== 'all') && (
-                <span className="w-1.5 h-1.5 rounded-full bg-teal-600 shrink-0" />
-              )}
+              ×
             </button>
+          )}
+        </div>
 
-            <button
-              type="button"
-              disabled={isReadOnlyStatus || visibleFiles.length === 0}
-              onClick={() => {
-                if (selectMode) {
-                  setSelectMode(false);
-                  setSelectedBatch(prev => prev.filter(x => x.isLocal));
-                } else {
-                  setSelectMode(true);
-                }
-              }}
-              className={`sm:hidden w-[72px] shrink-0 inline-flex items-center justify-center rounded-lg border px-2 h-8 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-35 ${
-                selectMode
-                  ? 'bg-teal-700 text-white border-teal-700'
-                  : 'bg-teal-50/80 text-teal-800 border-teal-200'
-              }`}
-            >
-              {selectMode ? 'ยกเลิก' : 'เลือก'}
-            </button>
-
-            {/* จอคอม: ล็อกความกว้างทุกช่องให้อยู่ 1 แถวพอดี ไม่เลื่อนไม่ขยับ */}
-            <div className="hidden sm:flex items-center gap-1.5 shrink-0">
-              <select
-                aria-label="เรียงจาก"
-                className="w-[88px] rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                value={sortBy}
-                onChange={e => { setPageIdx(0); setSortBy(e.target.value); }}
-              >
-                <option value="name_asc">ชื่อ A–Z</option>
-                <option value="name_desc">ชื่อ Z–A</option>
-                <option value="date_desc">ล่าสุด</option>
-                <option value="date_asc">เก่าสุด</option>
-              </select>
-
-              <select
-                aria-label="กรองตามปี"
-                className="w-[74px] rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                value={filterYear}
-                onChange={e => { setPageIdx(0); setFilterYear(e.target.value); }}
-              >
-                <option value="">ทุกปี</option>
-                {availableYears.map(y => <option key={y} value={y}>{Number(y) + 543}</option>)}
-              </select>
-
-              <select
-                aria-label="กรองตามเดือน"
-                className="w-[78px] rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                value={filterMonth}
-                onChange={e => { setPageIdx(0); setFilterMonth(e.target.value); }}
-              >
-                <option value="">ทุกเดือน</option>
-                {MONTHS.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
-              </select>
-
-              <button
-                type="button"
-                disabled={!filterYear && !filterMonth && !query && statusFilter === defaultStatus}
-                onClick={() => { setPageIdx(0); setQuery(''); setFilterYear(''); setFilterMonth(''); changeStatus(defaultStatus); }}
-                className="w-[50px] shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-500 h-8 text-xs font-medium disabled:opacity-35 disabled:hover:bg-white disabled:hover:border-slate-200 disabled:hover:text-slate-500 transition-colors"
-                title="ล้างตัวกรองทั้งหมด"
-              >
-                ล้าง
-              </button>
-
-              <span className="w-px h-5 bg-slate-200 shrink-0" aria-hidden="true" />
-
-              <button
-                type="button"
-                disabled={isReadOnlyStatus || visibleFiles.length === 0}
-                onClick={() => {
-                  if (selectMode) {
-                    setSelectMode(false);
-                    setSelectedBatch(prev => prev.filter(x => x.isLocal));
-                  } else {
-                    setSelectMode(true);
-                  }
-                }}
-                className={`w-[100px] shrink-0 inline-flex items-center justify-center rounded-lg border px-2 h-8 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-35 disabled:hover:bg-teal-50/70 ${
-                  selectMode
-                    ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-                    : 'bg-teal-50/70 text-teal-800 border-teal-200 hover:bg-teal-100'
-                }`}
-              >
-                {selectMode ? 'ยกเลิกเลือก' : 'เลือกหลายไฟล์'}
-              </button>
+        {msg && (
+          <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
+            <div role="status" className="pointer-events-auto text-xs font-medium text-white bg-blue-950/92 backdrop-blur-md border border-blue-950 rounded-full shadow-lg px-3.5 py-1.5 flex items-center gap-2.5">
+              <span>{msg}</span>
+              <button className="text-blue-200 hover:text-white font-semibold leading-none" onClick={() => setMsg('')} aria-label="ปิดแจ้งเตือน">×</button>
             </div>
           </div>
+        )}
 
-          {/* แถวตัวเลือกสถานะ (แสดงชัดเจน พร้อมจำนวนตัวเลข เลือกอัตโนมัติตามบทบาท) */}
-          <div className="flex items-center gap-1 overflow-x-auto thin-scroll" role="radiogroup" aria-label="ตัวเลือกสถานะเอกสาร">
-            {STATUS_OPTIONS.map(opt => {
-              const active = statusFilter === opt.id;
-              const count = statusCounts && opt.id in statusCounts ? statusCounts[opt.id] : null;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => changeStatus(opt.id)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 h-7 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                    active ? opt.active : opt.idle
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  {count !== null && (
-                    <span className={`px-1.5 py-0 rounded-md text-[10px] font-bold tabular-nums leading-[18px] ${
-                      active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'
-                    }`}>
-                      {fmtNum(count)}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* แถบทางลัดโฟลเดอร์ที่ปักหมุดในหน้าเอกสาร */}
+        <section className="flex-1 min-h-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col relative">
+          {/* แถบทางลัดโฟลเดอร์ที่ปักหมุด */}
           {pinnedItems.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pt-1 border-t border-slate-100">
+            <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto thin-scroll px-3 py-1.5 border-b border-slate-100 bg-amber-50/35">
               <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 mr-0.5">
                 <PinIcon filled />
-                <span>โฟลเดอร์ปักหมุด:</span>
+                <span>ปักหมุด:</span>
               </span>
               {pinnedItems.map(p => (
                 <div
                   key={p.id}
-                  className="shrink-0 inline-flex items-center rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 text-amber-950 overflow-hidden h-7 max-w-[200px]"
+                  className="shrink-0 inline-flex items-center rounded-lg border border-amber-200 bg-amber-50/80 hover:bg-amber-100/80 text-amber-950 overflow-hidden h-7 max-w-[200px]"
                 >
                   <button
                     type="button"
@@ -2202,7 +2686,7 @@ export default function Page() {
           )}
 
           {selectMode && visibleFiles.length > 0 && (
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 bg-slate-50/60 -mx-2.5 sm:-mx-3 -mb-2 px-2.5 sm:px-3 pb-2 rounded-b-2xl overflow-x-auto thin-scroll">
+            <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-100 bg-slate-50/80 overflow-x-auto thin-scroll">
               <div className="flex items-center gap-1 shrink-0">
                 <span className="text-[11px] font-medium text-slate-500 shrink-0 mr-0.5">เลือก:</span>
                 {[5, 10, 20].map(n => (
@@ -2211,7 +2695,7 @@ export default function Page() {
                     type="button"
                     disabled={selectingAll}
                     onClick={() => selectFirstN(visibleFiles, n)}
-                    className="w-8 rounded-lg border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-300 hover:text-teal-900 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
+                    className="w-8 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
                   >
                     {n}
                   </button>
@@ -2220,7 +2704,7 @@ export default function Page() {
                   type="button"
                   disabled={selectingAll}
                   onClick={() => selectFirstN(visibleFiles, visibleFiles.length)}
-                  className="min-w-[78px] rounded-lg border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-300 hover:text-teal-900 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
+                  className="min-w-[78px] rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
                 >
                   หน้านี้ ({visibleFiles.length})
                 </button>
@@ -2228,11 +2712,11 @@ export default function Page() {
                   type="button"
                   disabled={selectingAll || selectedBatch.length >= MAX_BATCH}
                   onClick={selectAllAcrossPages}
-                  className="min-w-[112px] inline-flex items-center justify-center gap-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-900 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
+                  className="min-w-[112px] inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
                   title={`ดึงไฟล์จากทุกหน้าในโฟลเดอร์นี้ตามตัวกรองปัจจุบัน (สูงสุด ${MAX_BATCH} ไฟล์)`}
                 >
                   {selectingAll && (
-                    <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-teal-300 border-t-teal-700 animate-spin shrink-0" />
+                    <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-blue-300 border-t-blue-900 animate-spin shrink-0" />
                   )}
                   <span>{selectingAll ? 'กำลังดึง…' : `ทุกหน้า (${fmtNum(MAX_BATCH)})`}</span>
                 </button>
@@ -2252,33 +2736,22 @@ export default function Page() {
                   setSelectMode(false);
                   setTab('batch');
                 }}
-                className="min-w-[136px] shrink-0 inline-flex items-center justify-center rounded-lg bg-teal-700 hover:bg-teal-800 text-white px-3 h-7 text-[11px] font-semibold disabled:opacity-40 shadow-sm whitespace-nowrap tabular-nums transition-colors"
+                className="min-w-[136px] shrink-0 inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 h-7 text-[11px] font-semibold disabled:opacity-40 shadow-sm whitespace-nowrap tabular-nums transition-colors"
               >
                 เซ็นเอกสาร ({fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)})
               </button>
             </div>
           )}
-        </div>
 
-        {msg && (
-          <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
-            <div role="status" className="pointer-events-auto text-xs font-medium text-white bg-teal-900/92 backdrop-blur-md border border-teal-800 rounded-full shadow-lg px-3.5 py-1.5 flex items-center gap-2.5">
-              <span>{msg}</span>
-              <button className="text-teal-200 hover:text-white font-semibold leading-none" onClick={() => setMsg('')} aria-label="ปิดแจ้งเตือน">×</button>
-            </div>
-          </div>
-        )}
-
-        <section className="flex-1 min-h-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col relative">
           {loading && (
-            <div className="h-0.5 w-full bg-teal-100 overflow-hidden shrink-0">
-              <div className="h-full w-1/3 bg-teal-600 animate-pulse rounded-full" />
+            <div className="h-0.5 w-full bg-blue-100 overflow-hidden shrink-0">
+              <div className="h-full w-1/3 bg-blue-800 animate-pulse rounded-full" />
             </div>
           )}
           <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto thin-scroll p-2">
             {loading && !folders.length && !files.length && (
               <div className="p-2 space-y-1.5">
-                <div className="flex items-center justify-center gap-2 py-2 text-xs font-medium text-teal-700">
+                <div className="flex items-center justify-center gap-2 py-2 text-xs font-medium text-blue-900">
                   <RefreshIcon spin />
                   <span>กำลังโหลดข้อมูลจาก Google Drive…</span>
                 </div>
@@ -2302,8 +2775,8 @@ export default function Page() {
                       key={f.id}
                       className={`w-full flex items-center gap-1 pr-2 transition-all duration-150 origin-center rounded-lg ${
                         pressedId === f.id
-                          ? 'bg-teal-100/90 scale-[0.99]'
-                          : 'hover:bg-teal-50/70'
+                          ? 'bg-blue-100/90 scale-[0.99]'
+                          : 'hover:bg-blue-50/70'
                       }`}
                     >
                       <button
@@ -2341,10 +2814,10 @@ export default function Page() {
                       type="button"
                       className={`w-full text-left px-3 py-2.5 flex items-center gap-3 transition-all duration-150 origin-center rounded-lg ${
                         checked
-                          ? 'bg-teal-50/90 ring-1 ring-inset ring-teal-300'
+                          ? 'bg-blue-50/90 ring-1 ring-inset ring-blue-300'
                           : pressedId === f.id
-                            ? 'bg-teal-100/90 scale-[0.99]'
-                            : 'hover:bg-teal-50/70 active:bg-teal-100/80 active:scale-[0.99]'
+                            ? 'bg-blue-100/90 scale-[0.99]'
+                            : 'hover:bg-blue-50/70 active:bg-blue-100/80 active:scale-[0.99]'
                       }`}
                       onClick={() => (selectMode ? toggleBatchFile(f) : handleFileClick(f))}
                     >
@@ -2353,7 +2826,7 @@ export default function Page() {
                           type="checkbox"
                           readOnly
                           checked={checked}
-                          className="accent-teal-700 w-4 h-4 shrink-0 pointer-events-none"
+                          className="accent-blue-900 w-4 h-4 shrink-0 pointer-events-none"
                         />
                       )}
                       <PdfIcon />
@@ -2378,7 +2851,7 @@ export default function Page() {
                           ) : (
                             <>
                               {(uniqueRoles as string[]).map(r => (
-                                <span key={r} className="inline-flex items-center rounded-md bg-teal-50 border border-teal-200/70 px-1.5 py-0.5 text-[10px] font-medium text-teal-800">
+                                <span key={r} className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200/70 px-1.5 py-0.5 text-[10px] font-medium text-blue-950">
                                   {ROLES[r]}เซ็นแล้ว
                                 </span>
                               ))}
@@ -2423,7 +2896,7 @@ export default function Page() {
                     key={i}
                     className={`rounded-xl px-2.5 h-8 text-xs font-medium border shrink-0 whitespace-nowrap tabular-nums ${
                       i === pageIdx
-                        ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                        ? 'bg-blue-900 text-white border-blue-900 shadow-sm'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                     onClick={() => { setPageIdx(i); scrollTop(); }}
@@ -2460,14 +2933,14 @@ export default function Page() {
               if (item.id === 'daily') loadDaily(dailyDate);
             }}
             className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-              tab === item.id ? 'text-teal-700' : 'text-slate-500'
+              tab === item.id ? 'text-blue-900' : 'text-slate-500'
             }`}
           >
             {item.icon}
             <span className="truncate max-w-full px-0.5">{item.label}</span>
             {item.badge > 0 && (
               <span className={`absolute top-1 right-2.5 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold grid place-items-center tabular-nums ${
-                item.badgeTone === 'amber' ? 'bg-amber-600' : 'bg-teal-700'
+                item.badgeTone === 'amber' ? 'bg-amber-600' : 'bg-emerald-600'
               }`}>
                 {fmtNum(item.badge)}
               </span>
