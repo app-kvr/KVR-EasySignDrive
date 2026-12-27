@@ -1,9 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import SignatureModal from './SignatureModal';
 
 const Signer = dynamic(() => import('./Signer'), { ssr: false });
-const SignatureModal = dynamic(() => import('./SignatureModal'), { ssr: false });
 const ROLES = { HEAD: 'หัวหน้าแผนก', PCQI: 'PCQI' };
 const MAX_BATCH = 1000;
 const fmtNum = n => Number(n || 0).toLocaleString('en-US');
