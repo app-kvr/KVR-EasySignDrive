@@ -19,6 +19,11 @@ const MONTHS = [
   ['05', 'พ.ค.'], ['06', 'มิ.ย.'], ['07', 'ก.ค.'], ['08', 'ส.ค.'],
   ['09', 'ก.ย.'], ['10', 'ต.ค.'], ['11', 'พ.ย.'], ['12', 'ธ.ค.']
 ];
+const MONTH_FULL = {
+  '01': 'มกราคม', '02': 'กุมภาพันธ์', '03': 'มีนาคม', '04': 'เมษายน',
+  '05': 'พฤษภาคม', '06': 'มิถุนายน', '07': 'กรกฎาคม', '08': 'สิงหาคม',
+  '09': 'กันยายน', '10': 'ตุลาคม', '11': 'พฤศจิกายน', '12': 'ธันวาคม'
+};
 
 function getItemYearMonth(item) {
   const m = String(item?.name || '').match(/(?:^|[^0-9])(20\d{2})(0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[^0-9]|$)/);
@@ -159,6 +164,11 @@ export default function Page() {
   const [dailyData, setDailyData] = useState({ dates: [], selectedDate: '', items: [] });
   const [dailyDate, setDailyDate] = useState('');
   const [dailyLoading, setDailyLoading] = useState(false);
+  const [dailyYear, setDailyYear] = useState('');
+  const [dailyMonth, setDailyMonth] = useState('');
+  const [dailyGroupBy, setDailyGroupBy] = useState('folder'); // 'folder' | 'status' | 'none'
+  const [dailyCollapsedGroups, setDailyCollapsedGroups] = useState({});
+  const [dailyCollapsedPeriods, setDailyCollapsedPeriods] = useState({});
   const [form, setForm] = useState({ username: '', password: '' });
   const [loginBusy, setLoginBusy] = useState(false);
   const [folderId, setFolderId] = useState('');
@@ -707,9 +717,9 @@ export default function Page() {
       setSelectingAll(false);
     }
   };
-  const importLocalPdfs = fileListLike => {
+  const importLocalPdfs = (fileListLike: FileList | File[] | null | undefined) => {
     const incoming = Array.from(fileListLike || []).filter(
-      f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '')
+      (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '')
     );
     if (!incoming.length) {
       setMsg('กรุณาเลือกไฟล์ PDF เท่านั้น');
@@ -1324,169 +1334,507 @@ export default function Page() {
         />
       </div>
 
-      {tab === 'daily' && (
-        <main className="flex-1 min-h-0 w-full px-3 sm:px-6 py-3 sm:py-4 flex flex-col gap-3 overflow-hidden">
-          <div className="shrink-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-700">เลือกวันที่:</span>
-              <input
-                type="date"
-                aria-label="เลือกวันที่"
-                value={dailyDate || dailyData.selectedDate || ''}
-                onChange={e => {
-                  const val = e.target.value;
-                  setDailyDate(val);
-                  loadDaily(val);
-                }}
-                className="rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white px-2.5 h-8 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const t = todayBangkok();
-                  setDailyDate(t);
-                  loadDaily(t);
-                }}
-                className={ghostBtn + ' h-8 px-2.5 text-xs'}
-              >
-                วันนี้
-              </button>
-            </div>
-            <span className="text-xs text-slate-500 tabular-nums">
-              {dailyData.selectedDate ? formatThaiDate(dailyData.selectedDate) : '-'} · {fmtNum(dailyData.items.length)} ไฟล์
-            </span>
-          </div>
+      {tab === 'daily' && (() => {
+        const activeDailyDate = dailyDate || dailyData.selectedDate || '';
+        const allDates = dailyData.dates || [];
 
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-3 gap-3 overflow-hidden">
-            {/* ซ้าย: รายชื่อวันที่ที่มีบันทึก */}
-            <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-[140px] max-h-48 lg:max-h-none overflow-hidden">
-              <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
-                <h3 className="text-xs font-bold text-slate-800">บันทึกแยกตามวัน</h3>
-                <span className="text-[10px] font-medium text-slate-500 bg-slate-100 rounded-md px-1.5 py-0.5 tabular-nums">
-                  {fmtNum(dailyData.dates.length)} วัน
-                </span>
-              </div>
-              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-1.5 space-y-1">
-                {dailyLoading && !dailyData.dates.length ? (
-                  <p className="p-4 text-center text-xs text-slate-400">กำลังโหลดข้อมูลรายวัน…</p>
-                ) : dailyData.dates.length === 0 ? (
-                  <p className="p-4 text-center text-xs text-slate-400">ยังไม่มีบันทึกเอกสาร</p>
-                ) : dailyData.dates.map(d => {
-                  const active = (dailyDate || dailyData.selectedDate) === d.date;
-                  return (
-                    <button
-                      key={d.date}
-                      type="button"
-                      onClick={() => { setDailyDate(d.date); loadDaily(d.date); }}
-                      className={`w-full text-left rounded-xl border px-3 py-2 flex items-center justify-between gap-2 transition-colors ${
-                        active
-                          ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-                          : 'bg-white text-slate-700 border-transparent hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className="text-xs font-medium truncate">{formatThaiDate(d.date)}</span>
-                      <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold tabular-nums">
-                        <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
-                          {fmtNum(d.total)}
+        const dailyYears = [...new Set(allDates.map(d => d.date.slice(0, 4)).filter(Boolean))]
+          .sort((a, b) => b.localeCompare(a));
+
+        const monthsInSelectedYear = [...new Set(
+          allDates
+            .filter(d => !dailyYear || d.date.startsWith(`${dailyYear}-`))
+            .map(d => d.date.slice(5, 7))
+            .filter(Boolean)
+        )].sort((a, b) => a.localeCompare(b));
+
+        const filteredDates = allDates.filter(d => {
+          if (dailyYear && d.date.slice(0, 4) !== dailyYear) return false;
+          if (dailyMonth && d.date.slice(5, 7) !== dailyMonth) return false;
+          return true;
+        });
+
+        // จัดโครงสร้าง ปี -> เดือน -> วัน
+        const yearGroupsMap = new Map();
+        for (const d of filteredDates) {
+          const y = d.date.slice(0, 4);
+          const m = d.date.slice(5, 7);
+          if (!yearGroupsMap.has(y)) {
+            yearGroupsMap.set(y, { year: y, total: 0, signedCount: 0, rejectedCount: 0, months: new Map() });
+          }
+          const yEntry = yearGroupsMap.get(y);
+          yEntry.total += d.total;
+          yEntry.signedCount += d.signedCount;
+          yEntry.rejectedCount += d.rejectedCount;
+          if (!yEntry.months.has(m)) {
+            yEntry.months.set(m, { key: `${y}-${m}`, month: m, total: 0, signedCount: 0, rejectedCount: 0, days: [] });
+          }
+          const mEntry = yEntry.months.get(m);
+          mEntry.total += d.total;
+          mEntry.signedCount += d.signedCount;
+          mEntry.rejectedCount += d.rejectedCount;
+          mEntry.days.push(d);
+        }
+        const dailyTree = [...yearGroupsMap.values()]
+          .sort((a, b) => b.year.localeCompare(a.year))
+          .map(y => ({
+            ...y,
+            months: [...y.months.values()]
+              .sort((a, b) => b.month.localeCompare(a.month))
+              .map(m => ({ ...m, days: [...m.days].sort((a, b) => b.date.localeCompare(a.date)) }))
+          }));
+
+        const filteredTotalFiles = filteredDates.reduce((sum, d) => sum + d.total, 0);
+
+        const selectDailyDate = val => {
+          setDailyDate(val);
+          if (val) {
+            const y = val.slice(0, 4);
+            const m = val.slice(5, 7);
+            if (dailyYear && dailyYear !== y) setDailyYear('');
+            if (dailyMonth && dailyMonth !== m) setDailyMonth('');
+          }
+          loadDaily(val);
+        };
+
+        const handleYearChange = nextYear => {
+          setDailyYear(nextYear);
+          const validMonths = new Set(
+            allDates.filter(d => !nextYear || d.date.startsWith(`${nextYear}-`)).map(d => d.date.slice(5, 7))
+          );
+          const nextMonth = dailyMonth && validMonths.has(dailyMonth) ? dailyMonth : '';
+          if (nextMonth !== dailyMonth) setDailyMonth(nextMonth);
+          const matching = allDates.filter(d =>
+            (!nextYear || d.date.slice(0, 4) === nextYear) &&
+            (!nextMonth || d.date.slice(5, 7) === nextMonth)
+          );
+          if (matching.length && !matching.some(d => d.date === activeDailyDate)) {
+            setDailyDate(matching[0].date);
+            loadDaily(matching[0].date);
+          }
+        };
+
+        const handleMonthChange = nextMonth => {
+          setDailyMonth(nextMonth);
+          const matching = allDates.filter(d =>
+            (!dailyYear || d.date.slice(0, 4) === dailyYear) &&
+            (!nextMonth || d.date.slice(5, 7) === nextMonth)
+          );
+          if (matching.length && !matching.some(d => d.date === activeDailyDate)) {
+            setDailyDate(matching[0].date);
+            loadDaily(matching[0].date);
+          }
+        };
+
+        const togglePeriod = key => {
+          setDailyCollapsedPeriods(prev => ({ ...prev, [key]: !prev[key] }));
+        };
+
+        const toggleDocGroup = key => {
+          setDailyCollapsedGroups(prev => ({ ...prev, [key]: !prev[key] }));
+        };
+
+        // จัดกลุ่มเอกสารในวันที่เลือก
+        const docGroups = (() => {
+          const items = dailyData.items || [];
+          if (!items.length || dailyGroupBy === 'none') return [];
+
+          if (dailyGroupBy === 'status') {
+            const defs = [
+              { id: 'unsigned', label: 'ยังไม่มีใครเซ็น', tone: 'bg-slate-100 text-slate-700 border-slate-200', dot: 'bg-slate-400' },
+              { id: 'wait_head', label: 'รอหัวหน้าเซ็น', tone: 'bg-amber-50 text-amber-800 border-amber-200/80', dot: 'bg-amber-500' },
+              { id: 'wait_pcqi', label: 'รอ PCQI เซ็น', tone: 'bg-sky-50 text-sky-800 border-sky-200/80', dot: 'bg-sky-500' },
+              { id: 'completed', label: 'อนุมัติครบ', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200/80', dot: 'bg-emerald-500' },
+              { id: 'rejected', label: 'ไม่อนุมัติ', tone: 'bg-rose-50 text-rose-700 border-rose-200/80', dot: 'bg-rose-500' }
+            ];
+            const buckets = new Map(defs.map(def => [def.id, { ...def, key: `status:${def.id}`, files: [], signedCount: 0, rejectedCount: 0 }]));
+            for (const f of items) {
+              const roleSet = new Set(f.roles || []);
+              let bucketId = 'unsigned';
+              if (f.status === 'rejected') bucketId = 'rejected';
+              else if (f.status === 'completed') bucketId = 'completed';
+              else if (roleSet.has('HEAD') && !roleSet.has('PCQI')) bucketId = 'wait_pcqi';
+              else if (!roleSet.has('HEAD') && roleSet.has('PCQI')) bucketId = 'wait_head';
+              const b = buckets.get(bucketId);
+              b.files.push(f);
+              if (f.status === 'completed') b.signedCount++;
+              if (f.status === 'rejected') b.rejectedCount++;
+            }
+            return defs.map(def => buckets.get(def.id)).filter(g => g.files.length > 0);
+          }
+
+          // ค่าเริ่มต้น: จัดกลุ่มตามโฟลเดอร์
+          const map = new Map();
+          for (const f of items) {
+            const label = f.folderPath || 'โฟลเดอร์หลัก (PDF)';
+            const key = `folder:${label}`;
+            if (!map.has(key)) {
+              map.set(key, { key, label, files: [], signedCount: 0, rejectedCount: 0, isFolder: true });
+            }
+            const g = map.get(key);
+            g.files.push(f);
+            if (f.status === 'completed') g.signedCount++;
+            if (f.status === 'rejected') g.rejectedCount++;
+          }
+          return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, 'th'));
+        })();
+
+        const renderDailyFileRow = f => {
+          const uniqueRoles = [...new Set(f.roles || [])];
+          return (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => handleFileClick(f)}
+              className="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-teal-50/60 active:bg-teal-100/80 transition-colors"
+            >
+              <PdfIcon />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-slate-800 truncate" title={f.name}>{f.name}</p>
+                {dailyGroupBy !== 'folder' && f.folderPath && (
+                  <p className="text-[10px] text-slate-400 truncate mt-0.5" title={f.folderPath}>
+                    {f.folderPath}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                  {f.status === 'rejected' ? (
+                    <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                      ไม่อนุมัติ{f.rejection?.name ? ` (${f.rejection.name})` : ''}
+                    </span>
+                  ) : f.status === 'completed' ? (
+                    <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                      อนุมัติครบ
+                    </span>
+                  ) : (
+                    <>
+                      {(uniqueRoles as string[]).map(r => (
+                        <span key={r} className="inline-flex items-center rounded-md bg-teal-50 border border-teal-200/70 px-1.5 py-0.5 text-[10px] font-medium text-teal-800">
+                          {ROLES[r]}เซ็นแล้ว
                         </span>
-                        {d.signedCount > 0 && (
-                          <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-emerald-400/30 text-white' : 'bg-emerald-50 text-emerald-800'}`}>
-                            ✓ {fmtNum(d.signedCount)}
-                          </span>
-                        )}
-                        {d.rejectedCount > 0 && (
-                          <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-rose-400/30 text-white' : 'bg-rose-50 text-rose-700'}`}>
-                            × {fmtNum(d.rejectedCount)}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
+                      ))}
+                      {!uniqueRoles.includes('HEAD') && (
+                        <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                          รอหัวหน้า
+                        </span>
+                      )}
+                      {!uniqueRoles.includes('PCQI') && (
+                        <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
+                          รอ PCQI
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {f.lastAt && (
+                    <span className="text-[10px] text-slate-400 tabular-nums ml-0.5">
+                      {new Date(f.lastAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.
+                    </span>
+                  )}
+                </div>
               </div>
-            </section>
+              <ChevronRight />
+            </button>
+          );
+        };
 
-            {/* ขวา: เอกสารในวันที่เลือก */}
-            <section className="lg:col-span-2 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-0 overflow-hidden">
-              <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
-                <h3 className="text-xs font-bold text-slate-800">
-                  เอกสารวันที่ {formatThaiDate(dailyDate || dailyData.selectedDate)}
-                </h3>
-                <span className="text-[11px] text-slate-500 tabular-nums">
-                  {fmtNum(dailyData.items.length)} รายการ
-                </span>
+        return (
+          <main className="flex-1 min-h-0 w-full px-3 sm:px-6 py-3 sm:py-4 flex flex-col gap-3 overflow-hidden">
+            {/* แถบตัวกรอง: ปี / เดือน / วันที่ */}
+            <div className="shrink-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-700">ปี:</span>
+                  <select
+                    aria-label="กรองตามปี"
+                    value={dailyYear}
+                    onChange={e => handleYearChange(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2.5 h-8 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+                  >
+                    <option value="">ทุกปี</option>
+                    {dailyYears.map(y => (
+                      <option key={y} value={y}>{Number(y) + 543}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-700">เดือน:</span>
+                  <select
+                    aria-label="กรองตามเดือน"
+                    value={dailyMonth}
+                    onChange={e => handleMonthChange(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2.5 h-8 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+                  >
+                    <option value="">ทุกเดือน</option>
+                    {MONTHS.filter(([m]) => !dailyYear || monthsInSelectedYear.includes(m)).map(([m, label]) => (
+                      <option key={m} value={m}>{label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <span className="hidden sm:inline-block w-px h-5 bg-slate-200" aria-hidden="true" />
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-700">วันที่:</span>
+                  <input
+                    type="date"
+                    aria-label="เลือกวันที่"
+                    value={activeDailyDate}
+                    onChange={e => selectDailyDate(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white px-2.5 h-8 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => selectDailyDate(todayBangkok())}
+                  className={ghostBtn + ' h-8 px-2.5 text-xs'}
+                >
+                  วันนี้
+                </button>
+
+                {(dailyYear || dailyMonth) && (
+                  <button
+                    type="button"
+                    onClick={() => { setDailyYear(''); setDailyMonth(''); }}
+                    className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-500 px-2.5 h-8 text-xs font-medium transition-colors"
+                    title="ล้างตัวกรองปีและเดือน"
+                  >
+                    ล้าง
+                  </button>
+                )}
               </div>
-              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll divide-y divide-slate-100">
-                {dailyLoading ? (
-                  <div className="p-8 text-center text-xs text-teal-700 flex items-center justify-center gap-2">
-                    <RefreshIcon spin />
-                    <span>กำลังโหลดรายการเอกสาร…</span>
-                  </div>
-                ) : dailyData.items.length === 0 ? (
-                  <div className="p-10 text-center text-xs text-slate-400">
-                    ไม่มีบันทึกเอกสารในวันที่เลือก
-                  </div>
-                ) : dailyData.items.map(f => {
-                  const uniqueRoles = [...new Set(f.roles || [])];
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => handleFileClick(f)}
-                      className="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-teal-50/60 active:bg-teal-100/80 transition-colors"
-                    >
-                      <PdfIcon />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-800 truncate" title={f.name}>{f.name}</p>
-                        {f.folderPath && (
-                          <p className="text-[10px] text-slate-400 truncate mt-0.5" title={f.folderPath}>
-                            {f.folderPath}
-                          </p>
+
+              <span className="text-xs text-slate-500 tabular-nums">
+                {dailyYear || dailyMonth
+                  ? `${dailyMonth ? `${MONTH_FULL[dailyMonth]} ` : ''}${dailyYear ? Number(dailyYear) + 543 : 'ทุกปี'} · ${fmtNum(filteredDates.length)} วัน · ${fmtNum(filteredTotalFiles)} ไฟล์`
+                  : `${dailyData.selectedDate ? formatThaiDate(dailyData.selectedDate) : '-'} · ${fmtNum(dailyData.items.length)} ไฟล์`}
+              </span>
+            </div>
+
+            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-3 gap-3 overflow-hidden">
+              {/* ซ้าย: รายชื่อแยกตาม ปี -> เดือน -> วัน */}
+              <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-[160px] max-h-60 lg:max-h-none overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+                  <h3 className="text-xs font-bold text-slate-800">แยกตามปี / เดือน / วัน</h3>
+                  <span className="text-[10px] font-medium text-slate-500 bg-slate-100 rounded-md px-1.5 py-0.5 tabular-nums">
+                    {fmtNum(filteredDates.length)} วัน
+                  </span>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-2 space-y-2">
+                  {dailyLoading && !allDates.length ? (
+                    <p className="p-4 text-center text-xs text-slate-400">กำลังโหลดข้อมูลรายวัน…</p>
+                  ) : dailyTree.length === 0 ? (
+                    <p className="p-4 text-center text-xs text-slate-400">ไม่พบบันทึกเอกสารในช่วงที่เลือก</p>
+                  ) : dailyTree.map(yGroup => {
+                    const yCollapsed = !!dailyCollapsedPeriods[`y:${yGroup.year}`];
+                    return (
+                      <div key={yGroup.year} className="rounded-xl border border-slate-200/70 overflow-hidden bg-slate-50/40">
+                        <button
+                          type="button"
+                          onClick={() => togglePeriod(`y:${yGroup.year}`)}
+                          className="w-full px-3 py-2 bg-slate-100/80 hover:bg-slate-100 flex items-center justify-between gap-2 text-left transition-colors"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <svg className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform ${yCollapsed ? '-rotate-90' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                              <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.168l3.71-3.938a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clipRule="evenodd" />
+                            </svg>
+                            <span className="text-xs font-bold text-slate-800">ปี {Number(yGroup.year) + 543}</span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold tabular-nums">
+                            <span className="px-1.5 py-0.5 rounded-md bg-white text-slate-700 border border-slate-200/70">
+                              {fmtNum(yGroup.total)}
+                            </span>
+                            {yGroup.signedCount > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800">
+                                ✓ {fmtNum(yGroup.signedCount)}
+                              </span>
+                            )}
+                            {yGroup.rejectedCount > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700">
+                                × {fmtNum(yGroup.rejectedCount)}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+
+                        {!yCollapsed && (
+                          <div className="p-1.5 space-y-1.5">
+                            {yGroup.months.map(mGroup => {
+                              const mCollapsed = !!dailyCollapsedPeriods[`m:${mGroup.key}`];
+                              return (
+                                <div key={mGroup.key} className="rounded-lg bg-white border border-slate-100 overflow-hidden">
+                                  <button
+                                    type="button"
+                                    onClick={() => togglePeriod(`m:${mGroup.key}`)}
+                                    className="w-full px-2.5 py-1.5 hover:bg-slate-50 flex items-center justify-between gap-2 text-left transition-colors"
+                                  >
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <svg className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${mCollapsed ? '-rotate-90' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                        <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.168l3.71-3.938a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clipRule="evenodd" />
+                                      </svg>
+                                      <span className="text-[11px] font-semibold text-teal-800 truncate">
+                                        {MONTH_FULL[mGroup.month] || mGroup.month} ({fmtNum(mGroup.days.length)} วัน)
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0 text-[10px] font-semibold tabular-nums">
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{fmtNum(mGroup.total)}</span>
+                                      {mGroup.signedCount > 0 && (
+                                        <span className="px-1 py-0.5 rounded bg-emerald-50 text-emerald-800">✓{fmtNum(mGroup.signedCount)}</span>
+                                      )}
+                                      {mGroup.rejectedCount > 0 && (
+                                        <span className="px-1 py-0.5 rounded bg-rose-50 text-rose-700">×{fmtNum(mGroup.rejectedCount)}</span>
+                                      )}
+                                    </div>
+                                  </button>
+
+                                  {!mCollapsed && (
+                                    <div className="px-1.5 pb-1.5 pt-0.5 space-y-1">
+                                      {mGroup.days.map(d => {
+                                        const active = activeDailyDate === d.date;
+                                        return (
+                                          <button
+                                            key={d.date}
+                                            type="button"
+                                            onClick={() => { setDailyDate(d.date); loadDaily(d.date); }}
+                                            className={`w-full text-left rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors ${
+                                              active
+                                                ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                                                : 'bg-white text-slate-700 border-transparent hover:bg-teal-50/60'
+                                            }`}
+                                          >
+                                            <span className="text-xs font-medium truncate">{formatThaiDate(d.date)}</span>
+                                            <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold tabular-nums">
+                                              <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                                                {fmtNum(d.total)}
+                                              </span>
+                                              {d.signedCount > 0 && (
+                                                <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-emerald-400/30 text-white' : 'bg-emerald-50 text-emerald-800'}`}>
+                                                  ✓ {fmtNum(d.signedCount)}
+                                                </span>
+                                              )}
+                                              {d.rejectedCount > 0 && (
+                                                <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-rose-400/30 text-white' : 'bg-rose-50 text-rose-700'}`}>
+                                                  × {fmtNum(d.rejectedCount)}
+                                                </span>
+                                              )}
+                                            </div>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         )}
-                        <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                          {f.status === 'rejected' ? (
-                            <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                              ไม่อนุมัติ{f.rejection?.name ? ` (${f.rejection.name})` : ''}
-                            </span>
-                          ) : f.status === 'completed' ? (
-                            <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
-                              อนุมัติครบ
-                            </span>
-                          ) : (
-                            <>
-                              {uniqueRoles.map(r => (
-                                <span key={r} className="inline-flex items-center rounded-md bg-teal-50 border border-teal-200/70 px-1.5 py-0.5 text-[10px] font-medium text-teal-800">
-                                  {ROLES[r]}เซ็นแล้ว
-                                </span>
-                              ))}
-                              {!uniqueRoles.includes('HEAD') && (
-                                <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                                  รอหัวหน้า
-                                </span>
-                              )}
-                              {!uniqueRoles.includes('PCQI') && (
-                                <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
-                                  รอ PCQI
-                                </span>
-                              )}
-                            </>
-                          )}
-                          {f.lastAt && (
-                            <span className="text-[10px] text-slate-400 tabular-nums ml-0.5">
-                              {new Date(f.lastAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.
-                            </span>
-                          )}
-                        </div>
                       </div>
-                      <ChevronRight />
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          </div>
-        </main>
-      )}
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* ขวา: เอกสารในวันที่เลือก (จัดกลุ่มได้) */}
+              <section className="lg:col-span-2 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-0 overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h3 className="text-xs font-bold text-slate-800 truncate">
+                      เอกสารวันที่ {formatThaiDate(activeDailyDate)}
+                    </h3>
+                    <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                      {fmtNum(dailyData.items.length)} รายการ
+                      {dailyGroupBy !== 'none' && docGroups.length > 0 ? ` · ${fmtNum(docGroups.length)} กลุ่ม` : ''}
+                    </span>
+                  </div>
+                  <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 gap-0.5 shrink-0" role="group" aria-label="จัดกลุ่มเอกสาร">
+                    {[
+                      { id: 'folder', label: 'ตามโฟลเดอร์' },
+                      { id: 'status', label: 'ตามสถานะ' },
+                      { id: 'none', label: 'ทั้งหมด' }
+                    ].map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setDailyGroupBy(opt.id)}
+                        className={`px-2.5 h-7 rounded-md text-[11px] font-medium transition-colors ${
+                          dailyGroupBy === opt.id
+                            ? 'bg-white text-teal-800 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll">
+                  {dailyLoading ? (
+                    <div className="p-8 text-center text-xs text-teal-700 flex items-center justify-center gap-2">
+                      <RefreshIcon spin />
+                      <span>กำลังโหลดรายการเอกสาร…</span>
+                    </div>
+                  ) : dailyData.items.length === 0 ? (
+                    <div className="p-10 text-center text-xs text-slate-400">
+                      ไม่มีบันทึกเอกสารในวันที่เลือก
+                    </div>
+                  ) : dailyGroupBy === 'none' ? (
+                    <div className="divide-y divide-slate-100">
+                      {dailyData.items.map(renderDailyFileRow)}
+                    </div>
+                  ) : (
+                    <div className="p-2.5 space-y-2.5">
+                      {docGroups.map(g => {
+                        const collapsed = !!dailyCollapsedGroups[g.key];
+                        return (
+                          <div key={g.key} className="rounded-xl border border-slate-200/80 overflow-hidden bg-white">
+                            <button
+                              type="button"
+                              onClick={() => toggleDocGroup(g.key)}
+                              className="w-full px-3.5 py-2 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-100 flex items-center justify-between gap-2 text-left transition-colors"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <svg className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${collapsed ? '-rotate-90' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                  <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.168l3.71-3.938a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clipRule="evenodd" />
+                                </svg>
+                                {g.isFolder ? (
+                                  <FolderIcon />
+                                ) : (
+                                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${g.dot}`} aria-hidden="true" />
+                                )}
+                                <span className="text-xs font-bold text-slate-800 truncate" title={g.label}>{g.label}</span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold tabular-nums">
+                                <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200/80 text-slate-700">
+                                  {fmtNum(g.files.length)} ไฟล์
+                                </span>
+                                {g.isFolder && g.signedCount > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800">
+                                    ✓ {fmtNum(g.signedCount)}
+                                  </span>
+                                )}
+                                {g.isFolder && g.rejectedCount > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700">
+                                    × {fmtNum(g.rejectedCount)}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                            {!collapsed && (
+                              <div className="divide-y divide-slate-100">
+                                {g.files.map(renderDailyFileRow)}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </main>
+        );
+      })()}
 
       {tab === 'profile' && (
         <main className="flex-1 min-h-0 w-full px-3 sm:px-6 py-3 sm:py-4 overflow-y-auto thin-scroll space-y-3">
@@ -2029,7 +2377,7 @@ export default function Page() {
                             </span>
                           ) : (
                             <>
-                              {uniqueRoles.map(r => (
+                              {(uniqueRoles as string[]).map(r => (
                                 <span key={r} className="inline-flex items-center rounded-md bg-teal-50 border border-teal-200/70 px-1.5 py-0.5 text-[10px] font-medium text-teal-800">
                                   {ROLES[r]}เซ็นแล้ว
                                 </span>

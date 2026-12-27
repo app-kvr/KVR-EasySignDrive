@@ -203,6 +203,7 @@ export async function GET(req) {
 
     return Response.json({ dates, selectedDate, items });
   } catch (e) {
+    if (e?.status === 503) return fail(e.message, 503);
     console.error(e);
     return fail(e.message || 'โหลดรายการเอกสารรายวันไม่สำเร็จ', 500);
   }

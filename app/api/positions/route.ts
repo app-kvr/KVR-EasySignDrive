@@ -17,6 +17,7 @@ export async function GET(req) {
     );
     return Response.json({ presets: Array.isArray(row?.presets) ? row.presets : [] });
   } catch (e) {
+    if (e?.status === 503) return fail(e.message, 503);
     console.error(e);
     return fail(e.message || 'โหลดตำแหน่งที่จำไว้ไม่สำเร็จ', 500);
   }
@@ -46,6 +47,7 @@ export async function PUT(req) {
     );
     return Response.json({ ok: true, presets });
   } catch (e) {
+    if (e?.status === 503) return fail(e.message, 503);
     console.error(e);
     return fail(e.message || 'บันทึกตำแหน่งไม่สำเร็จ', 500);
   }

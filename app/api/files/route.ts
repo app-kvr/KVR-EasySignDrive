@@ -235,6 +235,7 @@ export async function GET(req) {
 
     return Response.json({ currentId, breadcrumbs, folders, files, nextPageToken });
   } catch (e) {
+    if (e?.status === 503) return fail(e.message, 503);
     console.error(e);
     return fail(e.message || 'โหลดรายการไม่ได้', 500);
   }

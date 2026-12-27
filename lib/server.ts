@@ -6,8 +6,32 @@ const escapeQ = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 let cachedRoots = null;
 let cachedDrive = null;
+let cachedDb = null;
 const META_TTL = 5 * 60 * 1000;
 const metaCache = new Map(); // fileId -> { id, name, parents, exp }
+
+export class ConfigError extends Error {
+  status: number;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigError';
+    this.status = 503;
+  }
+}
+
+export const getMissingSupabaseEnv = () => {
+  const missing = [];
+  if (!process.env.SUPABASE_URL?.trim()) missing.push('SUPABASE_URL');
+  if (!process.env.SUPABASE_SERVICE_KEY?.trim()) missing.push('SUPABASE_SERVICE_KEY');
+  return missing;
+};
+
+export const getMissingDriveEnv = () => {
+  const missing = [];
+  if (!process.env.GOOGLE_CLIENT_EMAIL?.trim()) missing.push('GOOGLE_CLIENT_EMAIL');
+  if (!process.env.GOOGLE_PRIVATE_KEY?.trim()) missing.push('GOOGLE_PRIVATE_KEY');
+  return missing;
+};
 
 export function cacheMeta(id, name, parents) {
   metaCache.set(id, { id, name, parents, exp: Date.now() + META_TTL });
@@ -21,9 +45,22 @@ export async function getMeta(id) {
   return metaCache.get(id);
 }
 
-export const db = () => createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+export const db = () => {
+  if (!cachedDb) {
+    const missing = getMissingSupabaseEnv();
+    if (missing.length) {
+      throw new ConfigError(`ยังไม่ได้ตั้งค่า ${missing.join(', ')} ใน environment variables`);
+    }
+    cachedDb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+  }
+  return cachedDb;
+};
 export const drive = () => {
   if (!cachedDrive) {
+    const missing = getMissingDriveEnv();
+    if (missing.length) {
+      throw new ConfigError(`ยังไม่ได้ตั้งค่า ${missing.join(', ')} ใน environment variables`);
+    }
     cachedDrive = google.drive({ version: 'v3', auth: new google.auth.JWT({
       email: process.env.GOOGLE_CLIENT_EMAIL,
       key: process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n'),
@@ -91,7 +128,7 @@ export async function getRoots() {
   if (cachedRoots) return cachedRoots;
   const root = process.env.FOLDER_ROOT;
   if (!root && !process.env.FOLDER_PENDING) {
-    throw new Error('กรุณาตั้งค่า FOLDER_ROOT หรือ FOLDER_PENDING ใน .env.local');
+    throw new ConfigError('กรุณาตั้งค่า FOLDER_ROOT หรือ FOLDER_PENDING ใน environment variables');
   }
   const pending = process.env.FOLDER_PENDING || (await findChildFolder(root, 'PDF'))?.id;
   if (!pending) throw new Error('ไม่พบโฟลเดอร์ PDF ใน FOLDER_ROOT');

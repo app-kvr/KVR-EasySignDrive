@@ -1,11 +1,11 @@
 import { db, authenticate, fail, check } from '@/lib/server';
 
-export async function PATCH(req) {
+export async function PATCH(req: Request) {
   const auth = await authenticate(req);
   if (!auth) return fail('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 401);
   try {
     const body = await req.json();
-    const patch = {};
+    const patch: Record<string, any> = {};
 
     if ('firstName' in body) patch.first_name = String(body.firstName ?? '').trim();
     if ('lastName' in body) patch.last_name = String(body.lastName ?? '').trim();
@@ -85,6 +85,7 @@ export async function PATCH(req) {
       sig_image: patch.sig_image ?? auth.sig_image
     });
   } catch (e) {
+    if (e?.status === 503) return fail(e.message, 503);
     console.error(e);
     return fail('บันทึกไม่สำเร็จ กรุณาตรวจสอบว่าได้รันคำสั่ง alter table เพิ่มคอลัมน์ใน Supabase แล้วหรือยัง', 500);
   }

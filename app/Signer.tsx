@@ -14,7 +14,7 @@ const modalWrap = 'fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-sm grid plac
 const modalCard = 'bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-3 w-full max-w-sm';
 const fieldCls = 'w-full rounded-xl border border-slate-200 bg-white px-3 h-9 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600';
 
-const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+const loadImg = (src: string): Promise<HTMLImageElement> => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 
 const PointerIcon = () => (
   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -148,7 +148,7 @@ async function stampLocalPdfAndDownload(localFile, { box, image, whiteouts = [],
   }
 
   const outBytes = await pdfDoc.save();
-  const blob = new Blob([outBytes], { type: 'application/pdf' });
+  const blob = new Blob([outBytes as unknown as BlobPart], { type: 'application/pdf' });
   const blobUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = blobUrl;
@@ -372,8 +372,8 @@ const DEFAULT_OPTS = {
   fontSize: 28
 };
 
-function loadOpts(user) {
-  let saved = {};
+function loadOpts(user: any) {
+  let saved: Record<string, any> = {};
   try {
     const raw = localStorage.getItem('sigOpts');
     if (raw) saved = JSON.parse(raw);
@@ -576,7 +576,7 @@ function renderWhiteoutPng(strokes, pageAspect) {
   return c.toDataURL('image/png');
 }
 
-function Page({ doc, n, width, aspectHint, onPlace, eraseMode, brushSize, strokes, onAddStroke, rectDrawMode, rectStyle, onDrawRect, onAspect, children }) {
+function Page({ doc, n, width, aspectHint, onPlace, eraseMode, brushSize, strokes, onAddStroke, rectDrawMode, rectStyle, onDrawRect, onAspect, children }: any) {
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
   const drawRef = useRef(null);
@@ -1075,7 +1075,7 @@ export default function Signer({
   onPickDrive,
   onClearFiles,
   focusFileId
-}) {
+}: any) {
   const fileList = Array.isArray(files) ? files : (singleFile ? [singleFile] : []);
   const isBatch = fileList.length > 1 || embedded;
   const showSidebar = isBatch;
@@ -1089,7 +1089,7 @@ export default function Signer({
   const file = fileList[safeIdx] || null;
   const importRef = useRef(null);
   const [dragOver, setDragOver] = useState(false);
-  const [doc, setDoc] = useState();
+  const [doc, setDoc] = useState<any>();
   const docCacheRef = useRef(new Map());
   const loadingPromisesRef = useRef(new Map());
   const lockedIdsRef = useRef(new Set());
@@ -1107,8 +1107,8 @@ export default function Signer({
   const [optsSnapshot, setOptsSnapshot] = useState('');
   const [optsSaving, setOptsSaving] = useState(false);
   const [optsMsg, setOptsMsg] = useState('');
-  const [stamp, setStamp] = useState();
-  const [previewStamp, setPreviewStamp] = useState();
+  const [stamp, setStamp] = useState<string | undefined>();
+  const [previewStamp, setPreviewStamp] = useState<string | undefined>();
   const [drawnDraft, setDrawnDraft] = useState(null);
   const [aspect, setAspect] = useState(2);
   const [pad, setPad] = useState(false);
@@ -1158,7 +1158,7 @@ export default function Signer({
   const [newKeyword, setNewKeyword] = useState('');
   const [editingKeyword, setEditingKeyword] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null);
-  const canvas = useRef();
+  const canvas = useRef<any>(null);
   const padWrapRef = useRef(null);
   const [padSize, setPadSize] = useState({ width: 300, height: 150 });
   const viewerRef = useRef(null);
@@ -1597,7 +1597,7 @@ export default function Signer({
     r.readAsDataURL(f);
   };
 
-  const close = async (summaryMsg) => {
+  const close = async (summaryMsg?: string) => {
     setBackConfirmOpen(false);
     const ids = [...lockedIdsRef.current];
     lockedIdsRef.current.clear();
@@ -1833,7 +1833,7 @@ export default function Signer({
     persistAutoKeywords(nextList);
   };
 
-  const autoPlacePcqi = async (kwOverride) => {
+  const autoPlacePcqi = async (kwOverride?: string) => {
     const kw = (typeof kwOverride === 'string' ? kwOverride : autoKeyword).trim() || 'PCQI :';
     if (!stamp) {
       setPendingSig(sig);
@@ -1865,7 +1865,7 @@ export default function Signer({
     }
   };
 
-  const autoPlacePcqiAll = async (kwOverride) => {
+  const autoPlacePcqiAll = async (kwOverride?: string) => {
     const kw = (typeof kwOverride === 'string' ? kwOverride : autoKeyword).trim() || 'PCQI :';
     if (!stamp) {
       setPendingSig(sig);
@@ -1943,7 +1943,7 @@ export default function Signer({
     setSaveConfirmOpen(false);
     setBusy(true);
     try {
-      const whiteoutPayload = Object.entries(whiteouts)
+      const whiteoutPayload = (Object.entries(whiteouts) as [string, any[]][])
         .filter(([, arr]) => arr?.length > 0)
         .map(([pageStr, arr]) => ({
           page: Number(pageStr),
@@ -2184,7 +2184,7 @@ export default function Signer({
                 )}
                 {file?.roles?.length > 0 && (
                   <span className="hidden md:inline-flex items-center rounded bg-teal-50 border border-teal-200/70 px-1 py-0 text-[9px] font-medium text-teal-800 whitespace-nowrap leading-[13px]">
-                    {[...new Set(file.roles)].map(r => ROLES[r] + 'เซ็นแล้ว').join(', ')}
+                    {([...new Set(file.roles)] as string[]).map(r => ROLES[r] + 'เซ็นแล้ว').join(', ')}
                   </span>
                 )}
               </div>
@@ -2674,7 +2674,7 @@ export default function Signer({
         {file && !doc && msg?.includes('ไม่') && (
           <div className="max-w-xs mx-auto mt-16 rounded-2xl bg-white border border-rose-200 shadow-md p-6 text-center space-y-3">
             <p className="text-sm font-semibold text-rose-700">{msg}</p>
-            {!embedded && <button className={ghostBtn} onClick={close}>กลับไปหน้ารายการ</button>}
+            {!embedded && <button className={ghostBtn} onClick={() => close()}>กลับไปหน้ารายการ</button>}
           </div>
         )}
         <div ref={contentRef} className="will-change-transform">
@@ -2813,7 +2813,7 @@ export default function Signer({
                   <button
                     key={sz}
                     type="button"
-                    onClick={() => setBrushSize(sz)}
+                    onClick={() => setBrushSize(Number(sz))}
                     className={`rounded-xl border px-2.5 h-9 text-xs font-medium whitespace-nowrap ${
                       brushSize === sz
                         ? 'bg-teal-50 border-teal-400 text-teal-900'
@@ -3209,7 +3209,7 @@ export default function Signer({
             </p>
             <div className="flex gap-2 justify-end pt-1">
               <button className={ghostBtn} onClick={() => setBackConfirmOpen(false)}>อยู่ต่อ</button>
-              <button className={dangerBtn} onClick={close}>ออกโดยไม่บันทึก</button>
+              <button className={dangerBtn} onClick={() => close()}>ออกโดยไม่บันทึก</button>
             </div>
           </div>
         </div>

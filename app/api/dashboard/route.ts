@@ -149,7 +149,7 @@ export async function GET(req) {
       const aMine = a.waitingFor === auth.role ? 0 : 1;
       const bMine = b.waitingFor === auth.role ? 0 : 1;
       if (aMine !== bMine) return aMine - bMine;
-      return new Date(b.lastAt) - new Date(a.lastAt);
+      return new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime();
     });
 
     const topPending = pendingItems.slice(0, 20);
@@ -194,6 +194,7 @@ export async function GET(req) {
       recent
     });
   } catch (e) {
+    if (e?.status === 503) return fail(e.message, 503);
     console.error(e);
     return fail(e.message || 'โหลดข้อมูลสรุปไม่สำเร็จ', 500);
   }

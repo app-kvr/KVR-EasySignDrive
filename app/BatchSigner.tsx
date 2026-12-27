@@ -12,7 +12,7 @@ const dangerBtn = 'inline-flex items-center justify-center gap-1.5 rounded-xl bg
 const modalWrap = 'fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-sm grid place-items-center p-4';
 const modalCard = 'bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-3 w-full max-w-sm';
 
-const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+const loadImg = (src: string): Promise<HTMLImageElement> => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 
 const DEFAULT_OPTS = {
   showName: false,
@@ -27,8 +27,8 @@ const DEFAULT_OPTS = {
   fontSize: 28
 };
 
-function loadOpts(user) {
-  let saved = {};
+function loadOpts(user: any) {
+  let saved: Record<string, any> = {};
   try {
     const raw = localStorage.getItem('sigOpts');
     if (raw) saved = JSON.parse(raw);
@@ -467,7 +467,7 @@ export default function BatchSigner({ files, folderId = 'root', user, onUserUpda
     await Promise.all(ids.map(fid => fetch(`/api/files/${fid}`, { method: 'DELETE', headers }).catch(() => {})));
   };
 
-  const handleClose = async (summaryMsg) => {
+  const handleClose = async (summaryMsg?: string) => {
     setBackConfirm(false);
     await releaseAllLocks();
     onClose(summaryMsg);
