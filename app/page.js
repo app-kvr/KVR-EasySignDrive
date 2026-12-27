@@ -98,6 +98,47 @@ const BatchIcon = () => (
   </svg>
 );
 
+const CalendarIcon = () => (
+  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path strokeLinecap="round" d="M8 3v4M16 3v4M3 10h18" />
+  </svg>
+);
+
+function formatThaiDate(dateStr) {
+  if (!dateStr) return '-';
+  const d = new Date(`${dateStr}T00:00:00+07:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function todayBangkok() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date());
+  const y = parts.find(p => p.type === 'year')?.value;
+  const m = parts.find(p => p.type === 'month')?.value;
+  const d = parts.find(p => p.type === 'day')?.value;
+  return y && m && d ? `${y}-${m}-${d}` : '';
+}
+
+const PinIcon = ({ filled }) => (
+  <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M12 17v5M9 3h6l1 7 3 3v2H5v-2l3-3 1-7Z" />
+  </svg>
+);
+
+const PINS_KEY = 'pinnedDocs';
+function loadLocalPins() {
+  try {
+    const raw = localStorage.getItem(PINS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter(it => it && it.id && it.name && it.type !== 'file').slice(0, 30) : [];
+  } catch {
+    return [];
+  }
+}
+
 function parseUserSigList(raw) {
   if (!raw) return [];
   const s = String(raw);
@@ -115,6 +156,9 @@ export default function Page() {
   const [tab, setTab] = useState('home'); // 'home' | 'docs' | 'profile'
   const [dash, setDash] = useState(null);
   const [dashLoading, setDashLoading] = useState(false);
+  const [dailyData, setDailyData] = useState({ dates: [], selectedDate: '', items: [] });
+  const [dailyDate, setDailyDate] = useState('');
+  const [dailyLoading, setDailyLoading] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
   const [loginBusy, setLoginBusy] = useState(false);
   const [folderId, setFolderId] = useState('');
@@ -141,6 +185,8 @@ export default function Page() {
   const [profileMsg, setProfileMsg] = useState('');
   const [profilePadOpen, setProfilePadOpen] = useState(false);
   const [deleteProfileSigIdx, setDeleteProfileSigIdx] = useState(null);
+  const [pinnedItems, setPinnedItems] = useState([]);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const cacheRef = useRef(new Map());
   const reqIdRef = useRef(0);
   const listRef = useRef(null);
@@ -152,7 +198,19 @@ export default function Page() {
   useEffect(() => {
     const u = sessionStorage.getItem('user');
     if (u) setUser(JSON.parse(u));
+    try {
+      if (localStorage.getItem('sidebarCollapsed') === '1') setSidebarCollapsed(true);
+    } catch {}
   }, []);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      try { localStorage.setItem('sidebarCollapsed', next ? '1' : '0'); } catch {}
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 220);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -167,6 +225,73 @@ export default function Page() {
     if (!user?.role) return;
     setStatusFilter(user.role === 'HEAD' ? 'wait_head' : 'wait_pcqi');
   }, [user?.username, user?.role]);
+
+  useEffect(() => {
+    if (!user) return;
+    const fromDb = user?.sig_opts?.pinnedItems;
+    if (Array.isArray(fromDb)) {
+      const onlyFolders = fromDb.filter(it => it && it.id && it.name && it.type !== 'file').slice(0, 30);
+      setPinnedItems(onlyFolders);
+      try { localStorage.setItem(PINS_KEY, JSON.stringify(onlyFolders)); } catch {}
+    } else {
+      setPinnedItems(loadLocalPins());
+    }
+  }, [user?.username]);
+
+  const persistPins = nextPins => {
+    const cleaned = nextPins.slice(0, 30);
+    setPinnedItems(cleaned);
+    try { localStorage.setItem(PINS_KEY, JSON.stringify(cleaned)); } catch {}
+    if (!user) return;
+    fetch('/api/user/profile', {
+      method: 'PATCH',
+      headers: {
+        'x-username': user.username,
+        'x-passcode': user.password,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ pinnedItems: cleaned })
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d?.ok && d.sig_opts) updateUser({ sig_opts: d.sig_opts });
+      })
+      .catch(() => {});
+  };
+
+  const togglePin = item => {
+    const exists = pinnedItems.some(p => p.id === item.id);
+    if (exists) {
+      persistPins(pinnedItems.filter(p => p.id !== item.id));
+      setMsg(`เลิกปักหมุดโฟลเดอร์ "${item.name}" แล้ว`);
+      setTimeout(() => setMsg(''), 1800);
+      return;
+    }
+    const pathText = breadcrumbs.map(b => b.name).join(' / ');
+    const entry = {
+      id: item.id,
+      name: item.name,
+      type: 'folder',
+      parentId: item.parentId || folderId || '',
+      path: pathText,
+      status: item.status || statusFilter || 'all'
+    };
+    persistPins([entry, ...pinnedItems.filter(p => p.id !== item.id)].slice(0, 30));
+    setMsg(`ปักหมุดโฟลเดอร์ "${item.name}" แล้ว`);
+    setTimeout(() => setMsg(''), 1800);
+  };
+
+  const openPinned = p => {
+    if (p.status === 'completed' || p.status === 'rejected') setStatusFilter(p.status);
+    else if (statusFilter === 'completed' || statusFilter === 'rejected') setStatusFilter(defaultStatus);
+    setQuery('');
+    setFilterYear('');
+    setFilterMonth('');
+    setPageIdx(0);
+    setSelectMode(false);
+    setFolderId(p.id);
+    setTab('docs');
+  };
 
   const saveProfile = async e => {
     e.preventDefault();
@@ -740,28 +865,71 @@ export default function Page() {
     completed: dash.completed ?? 0,
     rejected: dash.rejectedCount ?? 0
   } : null;
+  const loadDaily = async (targetDate = dailyDate, forceRefresh = false) => {
+    if (!user) return;
+    setDailyLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (targetDate) params.set('date', targetDate);
+      if (forceRefresh) params.set('refresh', '1');
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const r = await fetch(`/api/daily${qs}`, {
+        headers: { 'x-username': user.username, 'x-passcode': user.password }
+      });
+      if (r.status === 401) { logout(); return setMsg('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'); }
+      if (!r.ok) return;
+      const d = await r.json();
+      setDailyData({
+        dates: d.dates || [],
+        selectedDate: d.selectedDate || targetDate || todayBangkok(),
+        items: d.items || []
+      });
+      if (!targetDate && d.selectedDate) setDailyDate(d.selectedDate);
+    } finally {
+      setDailyLoading(false);
+    }
+  };
+
   const navItems = [
     { id: 'home', label: 'หน้าแรก', icon: <HomeIcon /> },
     { id: 'batch', label: 'เซ็นเอกสาร', icon: <BatchIcon />, badge: selectedBatch.length || 0, badgeTone: 'teal' },
     { id: 'docs', label: 'เอกสาร', icon: <DocsIcon />, badge: myPendingCount || 0, badgeTone: 'amber' },
+    { id: 'daily', label: 'รายวัน', icon: <CalendarIcon /> },
     { id: 'profile', label: 'โปรไฟล์', icon: <UserIcon /> }
   ];
 
   return (
     <div className="h-dvh flex flex-col sm:flex-row overflow-hidden">
-      {/* เมนูข้างซ้ายสำหรับคอม */}
-      <aside className="hidden sm:flex sm:flex-col w-56 shrink-0 bg-white/95 backdrop-blur-md border-r border-slate-200/80 p-3 justify-between">
+      {/* เมนูข้างซ้ายสำหรับคอม (ย่อ/ขยายได้) */}
+      <aside className={`hidden sm:flex sm:flex-col shrink-0 bg-white/95 backdrop-blur-md border-r border-slate-200/80 justify-between transition-[width] duration-200 ${
+        sidebarCollapsed ? 'w-16 p-2' : 'w-56 p-3'
+      }`}>
         <div className="space-y-4">
-          <div className="flex items-center gap-2.5 px-2 pt-1">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-teal-800 text-white grid place-items-center shrink-0 shadow-sm">
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
+          <div className={`flex items-center pt-1 ${sidebarCollapsed ? 'flex-col gap-2' : 'justify-between gap-2 px-1.5'}`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-teal-800 text-white grid place-items-center shrink-0 shadow-sm">
+                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
+                </svg>
+              </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <h1 className="text-sm font-bold text-slate-900 leading-tight truncate">EasySign Drive</h1>
+                  <p className="text-[11px] text-slate-500 truncate">ระบบเซ็นเอกสาร PDF</p>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title={sidebarCollapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
+              aria-label={sidebarCollapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
+              className="w-7 h-7 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 grid place-items-center shrink-0 transition-colors"
+            >
+              <svg className={`w-3.5 h-3.5 transition-transform duration-200 ${sidebarCollapsed ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path fillRule="evenodd" d="M12.78 15.78a.75.75 0 0 1-1.06 0l-5.25-5.25a.75.75 0 0 1 0-1.06l5.25-5.25a.75.75 0 1 1 1.06 1.06L8.06 10l4.72 4.72a.75.75 0 0 1 0 1.06Z" clipRule="evenodd" />
               </svg>
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-sm font-bold text-slate-900 leading-tight truncate">EasySign Drive</h1>
-              <p className="text-[11px] text-slate-500 truncate">ระบบเซ็นเอกสาร PDF</p>
-            </div>
+            </button>
           </div>
 
           <nav aria-label="เมนูหลัก" className="space-y-1">
@@ -769,28 +937,40 @@ export default function Page() {
               <button
                 key={item.id}
                 type="button"
+                title={item.label}
                 onClick={() => {
                   setTab(item.id);
                   if (item.id === 'home') loadDashboard(true);
+                  if (item.id === 'daily') loadDaily(dailyDate);
                 }}
-                className={`w-full flex items-center gap-2.5 rounded-xl px-3 h-10 text-sm font-medium transition-all ${
+                className={`relative w-full flex items-center rounded-xl h-10 text-sm font-medium transition-all ${
+                  sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
+                } ${
                   tab === item.id
                     ? 'bg-teal-700 text-white shadow-sm'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
                 {item.icon}
-                <span className="flex-1 text-left truncate">{item.label}</span>
+                {!sidebarCollapsed && <span className="flex-1 text-left truncate">{item.label}</span>}
                 {item.badge > 0 && (
-                  <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
-                    tab === item.id
-                      ? 'bg-white/25 text-white'
-                      : item.badgeTone === 'amber'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-teal-100 text-teal-800'
-                  }`}>
-                    {item.badgeTone === 'amber' ? fmtNum(item.badge) : item.badge}
-                  </span>
+                  sidebarCollapsed ? (
+                    <span className={`absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold grid place-items-center tabular-nums shadow-sm ${
+                      item.badgeTone === 'amber' ? 'bg-amber-600' : 'bg-teal-700'
+                    }`}>
+                      {item.badgeTone === 'amber' ? fmtNum(item.badge) : item.badge}
+                    </span>
+                  ) : (
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
+                      tab === item.id
+                        ? 'bg-white/25 text-white'
+                        : item.badgeTone === 'amber'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-teal-100 text-teal-800'
+                    }`}>
+                      {item.badgeTone === 'amber' ? fmtNum(item.badge) : item.badge}
+                    </span>
+                  )
                 )}
               </button>
             ))}
@@ -798,16 +978,25 @@ export default function Page() {
         </div>
 
         <div className="border-t border-slate-100 pt-3 space-y-2">
-          <div className="px-2">
-            <p className="text-xs font-semibold text-slate-800 truncate">{user.name}</p>
-            <p className="text-[11px] text-teal-700 font-medium">{ROLES[user.role]}</p>
-          </div>
+          {!sidebarCollapsed && (
+            <div className="px-2">
+              <p className="text-xs font-semibold text-slate-800 truncate">{user.name}</p>
+              <p className="text-[11px] text-teal-700 font-medium">{ROLES[user.role]}</p>
+            </div>
+          )}
           <button
             type="button"
+            title="ออกจากระบบ"
+            aria-label="ออกจากระบบ"
             onClick={() => setLogoutConfirm(true)}
-            className="w-full flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 font-medium h-9 text-xs"
+            className={`w-full flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 font-medium h-9 text-xs ${
+              sidebarCollapsed ? 'px-0' : 'px-3'
+            }`}
           >
-            ออกจากระบบ
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
+            </svg>
+            {!sidebarCollapsed && <span>ออกจากระบบ</span>}
           </button>
         </div>
       </aside>
@@ -824,7 +1013,7 @@ export default function Page() {
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
-                {tab === 'home' ? 'หน้าแรก' : tab === 'docs' ? 'เอกสาร' : 'โปรไฟล์'}
+                {tab === 'home' ? 'หน้าแรก' : tab === 'docs' ? 'เอกสาร' : tab === 'daily' ? 'บันทึกเอกสารรายวัน' : 'โปรไฟล์'}
               </h2>
               <p className="sm:hidden text-[11px] text-slate-500 truncate">
                 {user.name} · <span className="text-teal-700 font-medium">{ROLES[user.role]}</span>
@@ -835,11 +1024,11 @@ export default function Page() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               className={ghostBtn + ' px-2.5 h-9'}
-              onClick={() => (tab === 'docs' ? load(folderId) : loadDashboard())}
-              disabled={tab === 'docs' ? loading : dashLoading}
+              onClick={() => (tab === 'docs' ? load(folderId) : tab === 'daily' ? loadDaily(dailyDate, true) : loadDashboard())}
+              disabled={tab === 'docs' ? loading : tab === 'daily' ? dailyLoading : dashLoading}
               title="รีเฟรช"
             >
-              <RefreshIcon spin={tab === 'docs' ? loading : dashLoading} />
+              <RefreshIcon spin={tab === 'docs' ? loading : tab === 'daily' ? dailyLoading : dashLoading} />
               <span className="hidden sm:inline">รีเฟรช</span>
             </button>
           </div>
@@ -981,6 +1170,53 @@ export default function Page() {
             </p>
           </section>
 
+          {/* โฟลเดอร์ที่ปักหมุดที่ใช้บ่อย */}
+          {pinnedItems.length > 0 && (
+            <section className="rounded-2xl bg-white border border-amber-200/80 shadow-sm p-3.5 sm:p-4">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <div className="flex items-center gap-1.5 text-amber-800">
+                  <PinIcon filled />
+                  <h3 className="text-sm font-bold text-slate-900">โฟลเดอร์ที่ปักหมุด</h3>
+                </div>
+                <span className="rounded-md bg-amber-50 text-amber-800 border border-amber-200/70 px-2 py-0.5 text-[11px] font-medium tabular-nums">
+                  {pinnedItems.length} โฟลเดอร์
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {pinnedItems.map(p => (
+                  <div
+                    key={p.id}
+                    className="group flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-amber-50/60 hover:border-amber-300/80 pl-2.5 pr-1.5 py-2 transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openPinned(p)}
+                      className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                      title={p.path ? `${p.path} / ${p.name}` : p.name}
+                    >
+                      <FolderIcon />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-slate-800 truncate">{p.name}</p>
+                        <p className="text-[10px] text-slate-400 truncate">
+                          {p.path || 'โฟลเดอร์'}
+                        </p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => togglePin(p)}
+                      title="เลิกปักหมุดโฟลเดอร์"
+                      aria-label={`เลิกปักหมุด ${p.name}`}
+                      className="w-7 h-7 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 grid place-items-center shrink-0 text-sm leading-none"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* แบ่ง 2 คอลัมน์บนจอใหญ่: รายการรอเซ็นต่อ + ประวัติการเซ็นล่าสุด */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
           {/* รายการเอกสารที่รอการเซ็นต่อ (กดเปิดเซ็นได้ทันที) */}
@@ -1087,6 +1323,170 @@ export default function Page() {
           }}
         />
       </div>
+
+      {tab === 'daily' && (
+        <main className="flex-1 min-h-0 w-full px-3 sm:px-6 py-3 sm:py-4 flex flex-col gap-3 overflow-hidden">
+          <div className="shrink-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-700">เลือกวันที่:</span>
+              <input
+                type="date"
+                aria-label="เลือกวันที่"
+                value={dailyDate || dailyData.selectedDate || ''}
+                onChange={e => {
+                  const val = e.target.value;
+                  setDailyDate(val);
+                  loadDaily(val);
+                }}
+                className="rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white px-2.5 h-8 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const t = todayBangkok();
+                  setDailyDate(t);
+                  loadDaily(t);
+                }}
+                className={ghostBtn + ' h-8 px-2.5 text-xs'}
+              >
+                วันนี้
+              </button>
+            </div>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {dailyData.selectedDate ? formatThaiDate(dailyData.selectedDate) : '-'} · {fmtNum(dailyData.items.length)} ไฟล์
+            </span>
+          </div>
+
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-3 gap-3 overflow-hidden">
+            {/* ซ้าย: รายชื่อวันที่ที่มีบันทึก */}
+            <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-[140px] max-h-48 lg:max-h-none overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <h3 className="text-xs font-bold text-slate-800">บันทึกแยกตามวัน</h3>
+                <span className="text-[10px] font-medium text-slate-500 bg-slate-100 rounded-md px-1.5 py-0.5 tabular-nums">
+                  {fmtNum(dailyData.dates.length)} วัน
+                </span>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-1.5 space-y-1">
+                {dailyLoading && !dailyData.dates.length ? (
+                  <p className="p-4 text-center text-xs text-slate-400">กำลังโหลดข้อมูลรายวัน…</p>
+                ) : dailyData.dates.length === 0 ? (
+                  <p className="p-4 text-center text-xs text-slate-400">ยังไม่มีบันทึกเอกสาร</p>
+                ) : dailyData.dates.map(d => {
+                  const active = (dailyDate || dailyData.selectedDate) === d.date;
+                  return (
+                    <button
+                      key={d.date}
+                      type="button"
+                      onClick={() => { setDailyDate(d.date); loadDaily(d.date); }}
+                      className={`w-full text-left rounded-xl border px-3 py-2 flex items-center justify-between gap-2 transition-colors ${
+                        active
+                          ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                          : 'bg-white text-slate-700 border-transparent hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="text-xs font-medium truncate">{formatThaiDate(d.date)}</span>
+                      <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold tabular-nums">
+                        <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                          {fmtNum(d.total)}
+                        </span>
+                        {d.signedCount > 0 && (
+                          <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-emerald-400/30 text-white' : 'bg-emerald-50 text-emerald-800'}`}>
+                            ✓ {fmtNum(d.signedCount)}
+                          </span>
+                        )}
+                        {d.rejectedCount > 0 && (
+                          <span className={`px-1.5 py-0.5 rounded-md ${active ? 'bg-rose-400/30 text-white' : 'bg-rose-50 text-rose-700'}`}>
+                            × {fmtNum(d.rejectedCount)}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* ขวา: เอกสารในวันที่เลือก */}
+            <section className="lg:col-span-2 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-0 overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <h3 className="text-xs font-bold text-slate-800">
+                  เอกสารวันที่ {formatThaiDate(dailyDate || dailyData.selectedDate)}
+                </h3>
+                <span className="text-[11px] text-slate-500 tabular-nums">
+                  {fmtNum(dailyData.items.length)} รายการ
+                </span>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll divide-y divide-slate-100">
+                {dailyLoading ? (
+                  <div className="p-8 text-center text-xs text-teal-700 flex items-center justify-center gap-2">
+                    <RefreshIcon spin />
+                    <span>กำลังโหลดรายการเอกสาร…</span>
+                  </div>
+                ) : dailyData.items.length === 0 ? (
+                  <div className="p-10 text-center text-xs text-slate-400">
+                    ไม่มีบันทึกเอกสารในวันที่เลือก
+                  </div>
+                ) : dailyData.items.map(f => {
+                  const uniqueRoles = [...new Set(f.roles || [])];
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => handleFileClick(f)}
+                      className="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-teal-50/60 active:bg-teal-100/80 transition-colors"
+                    >
+                      <PdfIcon />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-slate-800 truncate" title={f.name}>{f.name}</p>
+                        {f.folderPath && (
+                          <p className="text-[10px] text-slate-400 truncate mt-0.5" title={f.folderPath}>
+                            {f.folderPath}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                          {f.status === 'rejected' ? (
+                            <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                              ไม่อนุมัติ{f.rejection?.name ? ` (${f.rejection.name})` : ''}
+                            </span>
+                          ) : f.status === 'completed' ? (
+                            <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                              อนุมัติครบ
+                            </span>
+                          ) : (
+                            <>
+                              {uniqueRoles.map(r => (
+                                <span key={r} className="inline-flex items-center rounded-md bg-teal-50 border border-teal-200/70 px-1.5 py-0.5 text-[10px] font-medium text-teal-800">
+                                  {ROLES[r]}เซ็นแล้ว
+                                </span>
+                              ))}
+                              {!uniqueRoles.includes('HEAD') && (
+                                <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                  รอหัวหน้า
+                                </span>
+                              )}
+                              {!uniqueRoles.includes('PCQI') && (
+                                <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
+                                  รอ PCQI
+                                </span>
+                              )}
+                            </>
+                          )}
+                          {f.lastAt && (
+                            <span className="text-[10px] text-slate-400 tabular-nums ml-0.5">
+                              {new Date(f.lastAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <ChevronRight />
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        </main>
+      )}
 
       {tab === 'profile' && (
         <main className="flex-1 min-h-0 w-full px-3 sm:px-6 py-3 sm:py-4 overflow-y-auto thin-scroll space-y-3">
@@ -1419,6 +1819,40 @@ export default function Page() {
             })}
           </div>
 
+          {/* แถบทางลัดโฟลเดอร์ที่ปักหมุดในหน้าเอกสาร */}
+          {pinnedItems.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pt-1 border-t border-slate-100">
+              <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 mr-0.5">
+                <PinIcon filled />
+                <span>โฟลเดอร์ปักหมุด:</span>
+              </span>
+              {pinnedItems.map(p => (
+                <div
+                  key={p.id}
+                  className="shrink-0 inline-flex items-center rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 text-amber-950 overflow-hidden h-7 max-w-[200px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openPinned(p)}
+                    title={p.path ? `${p.path} / ${p.name}` : p.name}
+                    className="px-2 h-full inline-flex items-center gap-1 text-[11px] font-medium min-w-0"
+                  >
+                    <span className="truncate">{p.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => togglePin(p)}
+                    title="เลิกปักหมุดโฟลเดอร์"
+                    aria-label={`เลิกปักหมุด ${p.name}`}
+                    className="px-1.5 h-full border-l border-amber-200/80 text-amber-600 hover:bg-rose-50 hover:text-rose-600 text-xs leading-none"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           {selectMode && visibleFiles.length > 0 && (
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 bg-slate-50/60 -mx-2.5 sm:-mx-3 -mb-2 px-2.5 sm:px-3 pb-2 rounded-b-2xl overflow-x-auto thin-scroll">
               <div className="flex items-center gap-1 shrink-0">
@@ -1513,21 +1947,42 @@ export default function Page() {
 
             {(visibleFolders.length > 0 || visibleFiles.length > 0) && (
               <div className="divide-y divide-slate-100">
-                {visibleFolders.map(f => (
-                  <button
-                    key={f.id}
-                    className={`w-full text-left px-3 py-2.5 flex items-center gap-3 transition-all duration-150 origin-center rounded-lg ${
-                      pressedId === f.id
-                        ? 'bg-teal-100/90 scale-[0.99]'
-                        : 'hover:bg-teal-50/70 active:bg-teal-100/80 active:scale-[0.99]'
-                    }`}
-                    onClick={() => handleFolderClick(f.id)}
-                  >
-                    <FolderIcon />
-                    <span className="flex-1 text-sm font-medium text-slate-800 truncate">{f.name}</span>
-                    <ChevronRight />
-                  </button>
-                ))}
+                {visibleFolders.map(f => {
+                  const isPinned = pinnedItems.some(p => p.id === f.id);
+                  return (
+                    <div
+                      key={f.id}
+                      className={`w-full flex items-center gap-1 pr-2 transition-all duration-150 origin-center rounded-lg ${
+                        pressedId === f.id
+                          ? 'bg-teal-100/90 scale-[0.99]'
+                          : 'hover:bg-teal-50/70'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="flex-1 min-w-0 text-left px-3 py-2.5 flex items-center gap-3 active:scale-[0.995]"
+                        onClick={() => handleFolderClick(f.id)}
+                      >
+                        <FolderIcon />
+                        <span className="flex-1 text-sm font-medium text-slate-800 truncate">{f.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => togglePin(f)}
+                        title={isPinned ? 'เลิกปักหมุดโฟลเดอร์นี้' : 'ปักหมุดโฟลเดอร์ที่ใช้บ่อย'}
+                        aria-label={isPinned ? `เลิกปักหมุด ${f.name}` : `ปักหมุด ${f.name}`}
+                        className={`w-8 h-8 rounded-lg grid place-items-center shrink-0 transition-colors ${
+                          isPinned
+                            ? 'text-amber-600 bg-amber-50 hover:bg-amber-100 border border-amber-200/80'
+                            : 'text-slate-300 hover:text-amber-600 hover:bg-amber-50/70'
+                        }`}
+                      >
+                        <PinIcon filled={isPinned} />
+                      </button>
+                      <ChevronRight />
+                    </div>
+                  );
+                })}
 
                 {visibleFiles.map(f => {
                   const uniqueRoles = [...new Set(f.roles)];
@@ -1535,6 +1990,7 @@ export default function Page() {
                   return (
                     <button
                       key={f.id}
+                      type="button"
                       className={`w-full text-left px-3 py-2.5 flex items-center gap-3 transition-all duration-150 origin-center rounded-lg ${
                         checked
                           ? 'bg-teal-50/90 ring-1 ring-inset ring-teal-300'
@@ -1645,7 +2101,7 @@ export default function Page() {
       )}
 
       {/* แถบเมนูด้านล่างสำหรับมือถือ */}
-      <nav aria-label="เมนูมือถือ" className="sm:hidden shrink-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200/80 grid grid-cols-4 h-14">
+      <nav aria-label="เมนูมือถือ" className="sm:hidden shrink-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200/80 grid grid-cols-5 h-14">
         {navItems.map(item => (
           <button
             key={item.id}
@@ -1653,6 +2109,7 @@ export default function Page() {
             onClick={() => {
               setTab(item.id);
               if (item.id === 'home') loadDashboard(true);
+              if (item.id === 'daily') loadDaily(dailyDate);
             }}
             className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
               tab === item.id ? 'text-teal-700' : 'text-slate-500'

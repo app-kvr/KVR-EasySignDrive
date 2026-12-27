@@ -13,7 +13,7 @@ export async function PATCH(req) {
       const prevOpts = auth.sig_opts && typeof auth.sig_opts === 'object' ? auth.sig_opts : {};
       patch.sig_opts = { ...prevOpts, ...body.sigOpts };
     }
-    if ('autoKeywords' in body || 'autoKeyword' in body) {
+    if ('autoKeywords' in body || 'autoKeyword' in body || 'pinnedItems' in body) {
       const baseOpts = patch.sig_opts || (auth.sig_opts && typeof auth.sig_opts === 'object' ? auth.sig_opts : {});
       const nextOpts = { ...baseOpts };
       if ('autoKeywords' in body && Array.isArray(body.autoKeywords)) {
@@ -24,6 +24,19 @@ export async function PATCH(req) {
       }
       if ('autoKeyword' in body) {
         nextOpts.autoKeyword = String(body.autoKeyword || '').trim();
+      }
+      if ('pinnedItems' in body && Array.isArray(body.pinnedItems)) {
+        nextOpts.pinnedItems = body.pinnedItems
+          .filter(it => it && typeof it === 'object' && it.id && it.name && it.type !== 'file')
+          .map(it => ({
+            id: String(it.id),
+            name: String(it.name).trim(),
+            type: 'folder',
+            parentId: it.parentId ? String(it.parentId) : '',
+            path: it.path ? String(it.path).slice(0, 200) : '',
+            status: ['all', 'wait_head', 'wait_pcqi', 'completed', 'rejected'].includes(it.status) ? it.status : 'all'
+          }))
+          .slice(0, 30);
       }
       patch.sig_opts = nextOpts;
     }
