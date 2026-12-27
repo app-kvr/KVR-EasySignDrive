@@ -1,9 +1,7 @@
-'use client';
-import { useEffect, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import SignatureModal from './SignatureModal';
 
-const Signer = dynamic(() => import('./Signer'), { ssr: false });
+const Signer = lazy(() => import('./Signer'));
 const ROLES = { HEAD: 'หัวหน้าแผนก', PCQI: 'PCQI' };
 const MAX_BATCH = 1000;
 const fmtNum = n => Number(n || 0).toLocaleString('en-US');
@@ -1313,25 +1311,27 @@ export default function Page() {
       )}
 
       <div className={tab === 'batch' ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'hidden'}>
-        <Signer
-          embedded
-          files={selectedBatch}
-          focusFileId={focusFileId}
-          folderId={folderId || 'root'}
-          user={user}
-          onUserUpdate={updateUser}
-          onImportFiles={importLocalPdfs}
-          onRemoveFile={removeBatchItem}
-          onPickDrive={() => { setSelectMode(true); setTab('docs'); }}
-          onClearFiles={() => { setSelectedBatch([]); setFocusFileId(null); }}
-          onClose={m => {
-            setSelectedBatch([]);
-            setFocusFileId(null);
-            setSelectMode(false);
-            loadDashboard(true);
-            load(folderId).then(() => m && setMsg(m));
-          }}
-        />
+        <Suspense fallback={<div className="flex-1 grid place-items-center text-xs text-slate-500">กำลังโหลดหน้าเซ็นเอกสาร…</div>}>
+          <Signer
+            embedded
+            files={selectedBatch}
+            focusFileId={focusFileId}
+            folderId={folderId || 'root'}
+            user={user}
+            onUserUpdate={updateUser}
+            onImportFiles={importLocalPdfs}
+            onRemoveFile={removeBatchItem}
+            onPickDrive={() => { setSelectMode(true); setTab('docs'); }}
+            onClearFiles={() => { setSelectedBatch([]); setFocusFileId(null); }}
+            onClose={m => {
+              setSelectedBatch([]);
+              setFocusFileId(null);
+              setSelectMode(false);
+              loadDashboard(true);
+              load(folderId).then(() => m && setMsg(m));
+            }}
+          />
+        </Suspense>
       </div>
 
       {tab === 'daily' && (() => {

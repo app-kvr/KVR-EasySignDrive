@@ -1,17 +1,21 @@
-# เว็บเซ็นเอกสาร PDF จาก Google Drive
+# EasySign Drive
 
-## ติดตั้ง
-1. Google Cloud: เปิด Google Drive API, สร้าง Service Account และ JSON key
-2. แชร์โฟลเดอร์ 01_รอเซ็น และ 02_เซ็นเสร็จแล้ว ให้อีเมล Service Account เป็น Editor (แนะนำให้อยู่ใน Shared Drive)
-3. Supabase: รัน schema.sql ใน SQL Editor
-4. คัดลอก .env.example เป็น .env.local แล้วกรอกค่า (ไอดีโฟลเดอร์คือท้าย URL)
-5. `npm install` แล้ว `npm run dev` เปิด http://localhost:3000
-6. Deploy เช่น Vercel โดยใส่ค่าเดียวกันใน Environment Variables
+ระบบตรวจสอบและเซ็นเอกสาร PDF จาก Google Drive (React + Vite + Express)
 
-## ข้อจำกัด
-- รหัสเข้าใช้เป็นรหัสรวม ชื่อและบทบาทเป็นการกรอกเอง ไม่ได้ยืนยันตัวตนรายบุคคล
-- ย้ายไป 02 อัตโนมัติเมื่อมีทั้งหัวหน้าแผนกและ PCQI เซ็น
-- เซ็นครั้งละหนึ่งจุด
+## โครงสร้างโปรเจกต์
+- `src/` — หน้าเว็บ React + Vite + Tailwind CSS v4 (`App.tsx`, `Signer.tsx`, `SignatureModal.tsx`)
+- `server.ts` — Express server ให้บริการ `/api/*` และเชื่อมต่อ Vite middleware ตอน dev (เสิร์ฟ `dist/` ตอน production)
+- `lib/server.ts` — Helper เชื่อมต่อ Google Drive API และ Supabase
+- `schema.sql` — โครงสร้างตารางฐานข้อมูล Supabase
 
-## ทดสอบก่อนใช้จริง
-ใช้ไฟล์ตัวอย่าง: หน้าแนวตั้ง/แนวนอน/หน้าหมุน, เซ็นสองบทบาท, เปิดไฟล์เดียวกันจากสองเครื่อง, มือถือ iOS และ Android
+## คำสั่งใช้งาน
+- `npm run dev` — รันเซิร์ฟเวอร์พัฒนาบนพอร์ต `3000`
+- `npm run build` — Build หน้าเว็บลงโฟลเดอร์ `dist/`
+- `npm start` — รัน production server บนพอร์ต `3000`
+- `npm run lint` — ตรวจสอบ TypeScript (`tsc --noEmit`)
+
+## Environment Variables
+ดูรายการตัวแปรทั้งหมดได้ที่ `.env.example`:
+- `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`
+- `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY`
+- `FOLDER_ROOT` หรือ `FOLDER_PENDING`, `FOLDER_DONE`, `FOLDER_REJECTED`
