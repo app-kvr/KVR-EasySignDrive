@@ -156,16 +156,25 @@ export default function Page() {
   const [tab, setTab] = useState('home'); // 'home' | 'docs' | 'profile'
   const [dash, setDash] = useState(null);
   const [dashLoading, setDashLoading] = useState(false);
+  const [chartPeriod, setChartPeriod] = useState<'day' | 'month' | 'year'>('day');
+  const [chartActiveIdx, setChartActiveIdx] = useState(null);
+  const [flowInfoOpen, setFlowInfoOpen] = useState(false);
   const [dailyData, setDailyData] = useState({ dates: [], selectedDate: '', items: [] });
   const [dailyDate, setDailyDate] = useState('');
   const [dailyLoading, setDailyLoading] = useState(false);
   const [dailyYear, setDailyYear] = useState('');
   const [dailyMonth, setDailyMonth] = useState('');
   const [dailyGroupBy, setDailyGroupBy] = useState('folder'); // 'folder' | 'status' | 'none'
-  const [dailyStatusFilter, setDailyStatusFilter] = useState('all'); // 'all' | 'pending' | 'completed' | 'rejected'
+  const [dailyStatusFilter, setDailyStatusFilter] = useState(() => {
+    try {
+      const u = JSON.parse(sessionStorage.getItem('user') || 'null');
+      return u?.role === 'HEAD' ? 'wait_head' : u?.role === 'PCQI' ? 'wait_pcqi' : 'all';
+    } catch { return 'all'; }
+  }); // 'all' | 'wait_head' | 'wait_pcqi' | 'completed' | 'rejected'
   const [dailyQuery, setDailyQuery] = useState('');
   const [dailyCollapsedGroups, setDailyCollapsedGroups] = useState({});
   const [dailyCollapsedPeriods, setDailyCollapsedPeriods] = useState({});
+  const [dailyFilterOpen, setDailyFilterOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 640 : false));
   const [dailySelectMode, setDailySelectMode] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
   const [loginBusy, setLoginBusy] = useState(false);
@@ -180,12 +189,17 @@ export default function Page() {
   const [selectingAll, setSelectingAll] = useState(false);
   const [focusFileId, setFocusFileId] = useState(null);
   const [pressedId, setPressedId] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'wait_head' | 'wait_pcqi' | 'completed' | 'rejected'
+  const [statusFilter, setStatusFilter] = useState(() => {
+    try {
+      const u = JSON.parse(sessionStorage.getItem('user') || 'null');
+      return u?.role === 'HEAD' ? 'wait_head' : u?.role === 'PCQI' ? 'wait_pcqi' : 'all';
+    } catch { return 'all'; }
+  }); // 'all' | 'wait_head' | 'wait_pcqi' | 'completed' | 'rejected'
   const [query, setQuery] = useState('');
   const [filterYear, setFilterYear] = useState('');
   const [filterMonth, setFilterMonth] = useState('');
   const [sortBy, setSortBy] = useState('name_asc');
-  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 640 : false));
   const [msg, setMsg] = useState('');
   const [logoutConfirm, setLogoutConfirm] = useState(false);
   const [profileForm, setProfileForm] = useState({ displayName: '', firstName: '', lastName: '' });
@@ -247,7 +261,9 @@ export default function Page() {
   const defaultStatus = user?.role === 'HEAD' ? 'wait_head' : user?.role === 'PCQI' ? 'wait_pcqi' : 'all';
   useEffect(() => {
     if (!user?.role) return;
-    setStatusFilter(user.role === 'HEAD' ? 'wait_head' : 'wait_pcqi');
+    const roleDefault = user.role === 'HEAD' ? 'wait_head' : user.role === 'PCQI' ? 'wait_pcqi' : 'all';
+    setStatusFilter(roleDefault);
+    setDailyStatusFilter(roleDefault);
   }, [user?.username, user?.role]);
 
   useEffect(() => {
@@ -363,6 +379,7 @@ export default function Page() {
     setDash(null);
     setDailyData({ dates: [], selectedDate: '', items: [] });
     setDailyDate('');
+    setStatusFilter('all');
     setDailyStatusFilter('all');
     setDailyQuery('');
     setDailySelectMode(false);
@@ -967,15 +984,17 @@ export default function Page() {
   const dayItems = dailyData.items || [];
   const dayStats = {
     all: dayItems.length,
+    wait_head: dayItems.filter(f => f.status !== 'completed' && f.status !== 'rejected' && !(f.roles || []).includes('HEAD')).length,
+    wait_pcqi: dayItems.filter(f => f.status !== 'completed' && f.status !== 'rejected' && !(f.roles || []).includes('PCQI')).length,
     completed: dayItems.filter(f => f.status === 'completed').length,
-    pending: dayItems.filter(f => f.status !== 'completed' && f.status !== 'rejected').length,
     rejected: dayItems.filter(f => f.status === 'rejected').length
   };
   const dq = dailyQuery.trim().toLowerCase();
   const visibleDayItems = dayItems.filter(f => {
     if (dailyStatusFilter === 'completed' && f.status !== 'completed') return false;
     if (dailyStatusFilter === 'rejected' && f.status !== 'rejected') return false;
-    if (dailyStatusFilter === 'pending' && (f.status === 'completed' || f.status === 'rejected')) return false;
+    if (dailyStatusFilter === 'wait_head' && (f.status === 'completed' || f.status === 'rejected' || (f.roles || []).includes('HEAD'))) return false;
+    if (dailyStatusFilter === 'wait_pcqi' && (f.status === 'completed' || f.status === 'rejected' || (f.roles || []).includes('PCQI'))) return false;
     if (dq && !String(f.name || '').toLowerCase().includes(dq) && !String(f.folderPath || '').toLowerCase().includes(dq)) return false;
     return true;
   });
@@ -1030,6 +1049,19 @@ export default function Page() {
     }
   };
 
+  const docsActiveCount =
+    (query.trim() ? 1 : 0) +
+    (filterYear ? 1 : 0) +
+    (filterMonth ? 1 : 0) +
+    (sortBy !== 'name_asc' ? 1 : 0) +
+    (statusFilter !== defaultStatus ? 1 : 0);
+
+  const dailyActiveCount =
+    (dailyStatusFilter !== defaultStatus ? 1 : 0) +
+    (dailyQuery.trim() ? 1 : 0) +
+    (dailyYear ? 1 : 0) +
+    (dailyMonth ? 1 : 0);
+
   const navItems = [
     { id: 'home', label: 'หน้าแรก', icon: <HomeIcon /> },
     { id: 'batch', label: 'เซ็นเอกสาร', icon: <BatchIcon />, badge: selectedBatch.length || 0, badgeTone: 'teal' },
@@ -1041,7 +1073,7 @@ export default function Page() {
   return (
     <div className="h-dvh flex flex-col sm:flex-row overflow-hidden">
       {/* เมนูข้างซ้ายสำหรับคอม (ย่อ/ขยายด้านล่าง) */}
-      <aside className={`hidden sm:flex sm:flex-col shrink-0 bg-white border-r border-slate-200/80 justify-between px-3 py-3 overflow-hidden transition-[width] duration-200 ease-out ${
+      <aside className={`hidden sm:flex sm:flex-col shrink-0 bg-white border-r border-slate-200/80 justify-between px-3 pt-2 pb-3 overflow-hidden transition-[width] duration-200 ease-out ${
         sidebarCollapsed ? 'w-16' : 'w-56'
       }`}>
         <div className="space-y-4">
@@ -1157,8 +1189,8 @@ export default function Page() {
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
       {tab !== 'batch' && (
       <header className="shrink-0 z-20 bg-white/92 backdrop-blur-md border-b border-slate-200/80">
-        {/* แถบบนหลัก: ความสูงเท่ากันทุกเมนู (h-12 / sm:h-[52px]) */}
-        <div className="w-full px-3 sm:px-5 h-12 sm:h-[52px] flex items-center justify-between gap-2 sm:gap-3">
+        {/* แถบบนหลัก: ความสูง ระยะขอบ และแนวจัดวางเท่ากันทุกหน้า (รวมหน้าเซ็น) */}
+        <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 h-11 sm:h-12 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 min-w-0 shrink-0">
             <div className="sm:hidden w-8 h-8 rounded-xl bg-blue-900 text-white grid place-items-center shrink-0 shadow-sm">
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -1167,7 +1199,7 @@ export default function Page() {
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-[15px] font-bold text-slate-900 leading-tight truncate whitespace-nowrap">
-                {tab === 'home' ? 'หน้าแรก' : tab === 'docs' ? 'เอกสาร' : tab === 'daily' ? 'เอกสารรายวัน' : 'โปรไฟล์'}
+                {tab === 'home' ? 'หน้าแรก' : tab === 'docs' ? 'เอกสาร' : tab === 'daily' ? 'รายวัน' : 'โปรไฟล์'}
               </h2>
               <p className="sm:hidden text-[10px] text-slate-500 truncate leading-tight">
                 {user.name} · <span className="text-blue-900 font-medium">{ROLES[user.role]}</span>
@@ -1185,240 +1217,72 @@ export default function Page() {
             </div>
           )}
 
-          {tab === 'profile' && (
-            <div className="flex-1 min-w-0 flex items-center justify-end gap-2">
-              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 h-8 text-[11px] font-medium text-slate-600 whitespace-nowrap">
-                <span>@{user.username}</span>
-                <span className="text-slate-300">·</span>
-                <span className="text-blue-900 font-semibold">{ROLES[user.role]}</span>
-              </span>
-            </div>
-          )}
+          {tab === 'profile' && <div className="flex-1" />}
 
-          {tab === 'docs' && (
-            <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5">
-              {/* มือถือ: ปุ่มกรอง + ปุ่มเลือก */}
-              <button
-                type="button"
-                onClick={() => setFilterOpen(true)}
-                className={`sm:hidden shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border px-2 h-8 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                  filterYear || filterMonth || sortBy !== 'name_asc' || statusFilter !== 'all'
-                    ? 'bg-blue-50 border-blue-300 text-blue-950'
-                    : 'bg-slate-50 border-slate-200 text-slate-700'
-                }`}
-                title="ตัวกรอง"
-              >
-                <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" />
-                </svg>
-                <span>กรอง</span>
-                {(filterYear || filterMonth || statusFilter !== 'all') && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-800 shrink-0" />
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={isReadOnlyStatus || visibleFiles.length === 0}
-                onClick={() => {
-                  if (selectMode) {
-                    setSelectMode(false);
-                    setSelectedBatch(prev => prev.filter(x => x.isLocal));
-                  } else {
-                    setSelectMode(true);
-                  }
-                }}
-                className={`sm:hidden shrink-0 inline-flex items-center justify-center rounded-lg border px-2 h-8 text-[11px] font-semibold whitespace-nowrap transition-colors disabled:opacity-35 ${
-                  selectMode
-                    ? 'bg-blue-900 text-white border-blue-900'
-                    : 'bg-blue-50/80 text-blue-950 border-blue-200'
-                }`}
-              >
-                {selectMode ? 'ยกเลิก' : 'เลือก'}
-              </button>
-
-              {/* คอม: ค้นหา + เรียง + ปี + เดือน + ล้าง + เลือกหลายไฟล์ */}
-              <div className="hidden sm:flex flex-1 min-w-0 items-center justify-end gap-1.5">
-                <div className="relative flex-1 min-w-[140px] max-w-xs">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
-                    <SearchIcon />
-                  </span>
-                  <input
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white pl-8 pr-6 h-8 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800 transition-colors"
-                    placeholder="ค้นหาโฟลเดอร์หรือไฟล์ PDF…"
-                    value={query}
-                    onChange={e => setQuery(e.target.value)}
-                  />
-                  {query && (
-                    <button
-                      type="button"
-                      aria-label="ล้างคำค้นหา"
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 grid place-items-center text-xs"
-                      onClick={() => setQuery('')}
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-
-                <select
-                  aria-label="เรียงจาก"
-                  className="w-[84px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
-                  value={sortBy}
-                  onChange={e => { setPageIdx(0); setSortBy(e.target.value); }}
-                >
-                  <option value="name_asc">ชื่อ A–Z</option>
-                  <option value="name_desc">ชื่อ Z–A</option>
-                  <option value="date_desc">ล่าสุด</option>
-                  <option value="date_asc">เก่าสุด</option>
-                </select>
-
-                <select
-                  aria-label="กรองตามปี"
-                  className="w-[72px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
-                  value={filterYear}
-                  onChange={e => { setPageIdx(0); setFilterYear(e.target.value); }}
-                >
-                  <option value="">ทุกปี</option>
-                  {availableYears.map(y => <option key={y} value={y}>{Number(y) + 543}</option>)}
-                </select>
-
-                <select
-                  aria-label="กรองตามเดือน"
-                  className="w-[78px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
-                  value={filterMonth}
-                  onChange={e => { setPageIdx(0); setFilterMonth(e.target.value); }}
-                >
-                  <option value="">ทุกเดือน</option>
-                  {MONTHS.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
-                </select>
-
+          {(tab === 'docs' || tab === 'daily') && (() => {
+            const isDocs = tab === 'docs';
+            const isFilterOpen = isDocs ? filterOpen : dailyFilterOpen;
+            const toggleFilter = () => (isDocs ? setFilterOpen(v => !v) : setDailyFilterOpen(v => !v));
+            const activeFilterCount = isDocs ? docsActiveCount : dailyActiveCount;
+            const isSelectActive = isDocs ? selectMode : dailySelectMode;
+            const selectDisabled = !isSelectActive && (isDocs ? (isReadOnlyStatus || visibleFiles.length === 0) : signableVisibleItems.length === 0);
+            const toggleSelect = () => (isDocs ? setSelectMode(prev => !prev) : setDailySelectMode(prev => !prev));
+            return (
+              <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5 sm:gap-2">
                 <button
                   type="button"
-                  disabled={!filterYear && !filterMonth && !query && statusFilter === defaultStatus}
-                  onClick={() => { setPageIdx(0); setQuery(''); setFilterYear(''); setFilterMonth(''); changeStatus(defaultStatus); }}
-                  className="shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-500 px-2.5 h-8 text-xs font-medium disabled:opacity-35 transition-colors"
-                  title="ล้างตัวกรองทั้งหมด"
-                >
-                  ล้าง
-                </button>
-
-                <span className="w-px h-5 bg-slate-200 shrink-0" aria-hidden="true" />
-
-                <button
-                  type="button"
-                  disabled={isReadOnlyStatus || visibleFiles.length === 0}
-                  onClick={() => {
-                    if (selectMode) {
-                      setSelectMode(false);
-                      setSelectedBatch(prev => prev.filter(x => x.isLocal));
-                    } else {
-                      setSelectMode(true);
-                    }
-                  }}
-                  className={`shrink-0 inline-flex items-center justify-center rounded-lg border px-2.5 h-8 text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-35 ${
-                    selectMode
-                      ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
-                      : 'bg-blue-50 text-blue-900 border-blue-300 hover:bg-blue-100'
+                  aria-expanded={isFilterOpen}
+                  aria-label="ตัวกรอง"
+                  title={activeFilterCount > 0 ? `ตัวกรอง (${activeFilterCount})` : 'ตัวกรอง'}
+                  onClick={toggleFilter}
+                  className={`relative shrink-0 w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
+                    isFilterOpen
+                      ? 'bg-slate-800 border-slate-800 text-white shadow-sm'
+                      : activeFilterCount > 0
+                        ? 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100/70'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  {selectMode ? 'เสร็จสิ้น' : 'เลือกเซ็น'}
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" />
+                  </svg>
+                  {activeFilterCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-sky-600 text-white text-[9px] font-bold tabular-nums inline-flex items-center justify-center shadow-sm ring-2 ring-white">
+                      {activeFilterCount}
+                    </span>
+                  )}
                 </button>
-              </div>
-            </div>
-          )}
-
-          {tab === 'daily' && (
-            <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5">
-              <div className="hidden sm:flex items-center gap-1.5">
-                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50/80 overflow-hidden h-8">
-                  <button
-                    type="button"
-                    disabled={activeDailyDateIdx < 0 || activeDailyDateIdx + 1 >= filteredDailyDates.length}
-                    onClick={goOlderDay}
-                    title="วันก่อนหน้า"
-                    aria-label="วันก่อนหน้า"
-                    className="w-7 h-full grid place-items-center text-slate-600 hover:bg-slate-200/60 disabled:opacity-30"
-                  >
-                    ‹
-                  </button>
-                  <input
-                    type="date"
-                    aria-label="เลือกวันที่"
-                    value={activeDailyDate}
-                    onChange={e => selectDailyDate(e.target.value)}
-                    className="bg-transparent px-1.5 h-full text-xs font-medium text-slate-800 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={activeDailyDateIdx <= 0}
-                    onClick={goNewerDay}
-                    title="วันถัดไป"
-                    aria-label="วันถัดไป"
-                    className="w-7 h-full grid place-items-center text-slate-600 hover:bg-slate-200/60 disabled:opacity-30"
-                  >
-                    ›
-                  </button>
-                </div>
 
                 <button
                   type="button"
-                  onClick={() => selectDailyDate(todayBangkok())}
-                  className="rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 px-2.5 h-8 text-xs font-semibold whitespace-nowrap transition-colors"
+                  disabled={selectDisabled}
+                  onClick={toggleSelect}
+                  className={`relative overflow-hidden shrink-0 w-[82px] sm:w-[108px] h-8 inline-flex items-center justify-center gap-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-all duration-200 hover:-translate-y-px active:translate-y-0 active:scale-[0.96] disabled:opacity-35 disabled:shadow-none disabled:hover:translate-y-0 ${
+                    isSelectActive
+                      ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white shadow-sm shadow-emerald-950/20 ring-2 ring-emerald-500/25'
+                      : 'btn-select-shine bg-blue-900 hover:bg-blue-800 border-blue-900 text-white shadow-sm shadow-blue-950/25'
+                  }`}
                 >
-                  วันนี้
+                  <span key={isSelectActive ? 'icon-done' : 'icon-pick'} className="select-icon-pop inline-flex items-center justify-center shrink-0">
+                    {isSelectActive ? (
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" />
+                      </svg>
+                    ) : (
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+                        <rect x="4" y="4" width="16" height="16" rx="3" />
+                        <path strokeLinecap="round" strokeLinejoin="round" d="m8.5 12.2 2.3 2.3 4.7-4.8" />
+                      </svg>
+                    )}
+                  </span>
+                  <span key={isSelectActive ? 'lbl-done' : 'lbl-pick'} className="select-label-in inline-flex items-center">
+                    <span className="sm:hidden">{isSelectActive ? 'เสร็จสิ้น' : 'เลือก'}</span>
+                    <span className="hidden sm:inline">{isSelectActive ? 'เสร็จสิ้น' : 'เลือกเซ็น'}</span>
+                  </span>
                 </button>
-
-                <select
-                  aria-label="กรองตามปี"
-                  value={dailyYear}
-                  onChange={e => handleDailyYearChange(e.target.value)}
-                  className="w-[72px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none"
-                >
-                  <option value="">ทุกปี</option>
-                  {dailyYears.map(y => (
-                    <option key={y} value={y}>{Number(y) + 543}</option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="กรองตามเดือน"
-                  value={dailyMonth}
-                  onChange={e => handleDailyMonthChange(e.target.value)}
-                  className="w-[78px] shrink-0 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white px-2 h-8 text-xs text-slate-700 focus:outline-none"
-                >
-                  <option value="">ทุกเดือน</option>
-                  {MONTHS.filter(([m]) => !dailyYear || monthsInSelectedYear.includes(m)).map(([m, label]) => (
-                    <option key={m} value={m}>{label}</option>
-                  ))}
-                </select>
-
-                <button
-                  type="button"
-                  disabled={!dailyYear && !dailyMonth && dailyStatusFilter === 'all'}
-                  onClick={() => { setDailyYear(''); setDailyMonth(''); setDailyStatusFilter('all'); }}
-                  className="shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-slate-500 px-2.5 h-8 text-xs font-medium disabled:opacity-35 transition-colors"
-                  title="ล้างตัวกรองทั้งหมด"
-                >
-                  ล้าง
-                </button>
-
-                <span className="w-px h-5 bg-slate-200 shrink-0" aria-hidden="true" />
               </div>
-
-              <button
-                type="button"
-                disabled={!dailySelectMode && signableVisibleItems.length === 0}
-                onClick={() => setDailySelectMode(prev => !prev)}
-                className={`shrink-0 inline-flex items-center justify-center rounded-lg border px-2.5 h-8 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-35 ${
-                  dailySelectMode
-                    ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
-                    : 'bg-blue-50 text-blue-900 border-blue-300 hover:bg-blue-100'
-                }`}
-              >
-                {dailySelectMode ? 'เสร็จสิ้น' : 'เลือกเซ็น'}
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
           {tab !== 'profile' && (
             <button
@@ -1434,452 +1298,534 @@ export default function Page() {
           )}
         </div>
 
-        {/* แถบตัวกรองรอง (ความสูงเท่ากัน h-10) สำหรับหน้าเอกสารและเอกสารรายวัน */}
-        {tab === 'docs' && (
-          <div className="w-full px-3 sm:px-5 h-10 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 overflow-x-auto thin-scroll">
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0 sm:shrink">
-              {breadcrumbs.length > 1 && (
-                <button
-                  type="button"
-                  aria-label="ย้อนกลับหนึ่งชั้น"
-                  title={`กลับไปที่ ${breadcrumbs[breadcrumbs.length - 2].name}`}
-                  onClick={() => openFolder(breadcrumbs[breadcrumbs.length - 2].id)}
-                  className="shrink-0 w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 hover:text-blue-950 text-slate-600 grid place-items-center"
-                >
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fillRule="evenodd" d="M12.78 15.78a.75.75 0 0 1-1.06 0l-5.25-5.25a.75.75 0 0 1 0-1.06l5.25-5.25a.75.75 0 1 1 1.06 1.06L8.06 10l4.72 4.72a.75.75 0 0 1 0 1.06Z" clipRule="evenodd" />
-                  </svg>
-                </button>
-              )}
-              <nav
-                aria-label="ตำแหน่งโฟลเดอร์"
-                className="flex items-center gap-0.5 rounded-lg border border-slate-200/70 bg-white px-1.5 h-7 text-[11px] max-w-[220px] sm:max-w-[320px] overflow-hidden"
-              >
-                {breadcrumbs.length > 0 ? breadcrumbs.map((b, i) => {
-                  const isLast = i === breadcrumbs.length - 1;
-                  const isFirst = i === 0;
-                  return (
-                    <span key={b.id} className={`flex items-center gap-0.5 ${isLast ? 'min-w-0 flex-1' : 'min-w-0 shrink'}`}>
-                      {i > 0 && <ChevronRight />}
-                      <button
-                        type="button"
-                        title={b.name}
-                        onClick={() => !isLast && openFolder(b.id)}
-                        className={`inline-flex items-center gap-1 rounded px-1 h-5 min-w-0 max-w-full whitespace-nowrap ${
-                          isLast
-                            ? 'text-blue-950 font-semibold cursor-default'
-                            : 'text-slate-500 hover:text-slate-900'
-                        }`}
-                      >
-                        {isFirst && (
-                          <svg className="w-3 h-3 shrink-0 text-blue-900" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                            <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3h3.379a2.5 2.5 0 0 1 1.768.732l.621.622a1 1 0 0 0 .707.292H15.5A2.5 2.5 0 0 1 18 7.146V14.5A2.5 2.5 0 0 1 15.5 17h-11A2.5 2.5 0 0 1 2 14.5v-9Z" />
-                          </svg>
-                        )}
-                        <span className="truncate">{b.name}</span>
-                      </button>
-                    </span>
-                  );
-                }) : (
-                  <span className="px-1 text-slate-400">PDF</span>
-                )}
-              </nav>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0" role="radiogroup" aria-label="ตัวเลือกสถานะเอกสาร">
-              {STATUS_OPTIONS.map(opt => {
-                const active = statusFilter === opt.id;
-                const count = statusCounts && opt.id in statusCounts ? statusCounts[opt.id] : null;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => changeStatus(opt.id)}
-                    className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 h-7 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                      active ? opt.active : opt.idle
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                    {count !== null && (
-                      <span className={`px-1 rounded text-[10px] font-bold tabular-nums leading-[16px] ${
-                        active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        {fmtNum(count)}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {tab === 'daily' && (
-          <div className="w-full px-3 sm:px-5 h-10 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 overflow-x-auto thin-scroll">
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* มือถือ: ตัวเลือกวันและปี-เดือนอยู่ในแถบบนเดียวแบบเลื่อนได้ */}
-              <div className="sm:hidden flex items-center gap-1 shrink-0">
-                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden h-7">
-                  <button
-                    type="button"
-                    disabled={activeDailyDateIdx < 0 || activeDailyDateIdx + 1 >= filteredDailyDates.length}
-                    onClick={goOlderDay}
-                    aria-label="วันก่อนหน้า"
-                    className="w-6 h-full grid place-items-center text-slate-600 disabled:opacity-30"
-                  >
-                    ‹
-                  </button>
-                  <input
-                    type="date"
-                    aria-label="เลือกวันที่"
-                    value={activeDailyDate}
-                    onChange={e => selectDailyDate(e.target.value)}
-                    className="bg-transparent px-1 h-full text-[11px] font-medium text-slate-800 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={activeDailyDateIdx <= 0}
-                    onClick={goNewerDay}
-                    aria-label="วันถัดไป"
-                    className="w-6 h-full grid place-items-center text-slate-600 disabled:opacity-30"
-                  >
-                    ›
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => selectDailyDate(todayBangkok())}
-                  className="rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 px-2 h-7 text-[11px] font-semibold text-sky-800 whitespace-nowrap"
-                >
-                  วันนี้
-                </button>
-                <select
-                  aria-label="กรองตามปี"
-                  value={dailyYear}
-                  onChange={e => handleDailyYearChange(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-1.5 h-7 text-[11px] text-slate-700 focus:outline-none"
-                >
-                  <option value="">ทุกปี</option>
-                  {dailyYears.map(y => (
-                    <option key={y} value={y}>{Number(y) + 543}</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="กรองตามเดือน"
-                  value={dailyMonth}
-                  onChange={e => handleDailyMonthChange(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-1.5 h-7 text-[11px] text-slate-700 focus:outline-none"
-                >
-                  <option value="">ทุกเดือน</option>
-                  {MONTHS.filter(([m]) => !dailyYear || monthsInSelectedYear.includes(m)).map(([m, label]) => (
-                    <option key={m} value={m}>{label}</option>
-                  ))}
-                </select>
-                <span className="w-px h-4 bg-slate-200 mx-0.5 shrink-0" aria-hidden="true" />
-              </div>
-
-              <div className="flex items-center gap-1 shrink-0" role="group" aria-label="กรองสถานะรายวัน">
-                {[
-                  { id: 'all', label: 'ทั้งหมด', count: dayStats.all, on: 'bg-slate-800 text-white border-slate-800', off: 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100' },
-                  { id: 'pending', label: 'รอเซ็น', count: dayStats.pending, on: 'bg-amber-600 text-white border-amber-600', off: 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50' },
-                  { id: 'completed', label: 'อนุมัติครบ', count: dayStats.completed, on: 'bg-emerald-600 text-white border-emerald-600', off: 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50' },
-                  { id: 'rejected', label: 'ไม่อนุมัติ', count: dayStats.rejected, on: 'bg-rose-600 text-white border-rose-600', off: 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50' }
-                ].map(st => {
-                  const active = dailyStatusFilter === st.id;
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setDailyStatusFilter(st.id)}
-                      className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 h-7 text-[11px] font-medium tabular-nums whitespace-nowrap transition-colors ${
-                        active ? st.on : st.off
-                      }`}
-                    >
-                      <span>{st.label}</span>
-                      <span className={`px-1 rounded text-[10px] font-bold leading-[16px] ${active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'}`}>
-                        {fmtNum(st.count)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-500 shrink-0 tabular-nums whitespace-nowrap">
-              <span className="font-semibold text-slate-700">{formatThaiDate(activeDailyDate)}</span>
-              <span>·</span>
-              <span>{fmtNum(visibleDayItems.length)} รายการ</span>
-            </div>
-          </div>
-        )}
       </header>
       )}
 
       {tab === 'home' && (
-        <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 overflow-y-auto thin-scroll space-y-3">
-          {/* การ์ดต้อนรับ */}
-          <section className="rounded-2xl bg-blue-950 text-white px-4 py-3.5 sm:px-5 sm:py-4 shadow-md shadow-blue-950/15 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-              <h2 className="text-base sm:text-lg font-bold leading-tight truncate">{user.name}</h2>
-              <span className="inline-flex items-center rounded-full bg-white/15 border border-white/25 px-2 py-0.5 text-[10px] font-medium text-blue-50">
-                {ROLES[user.role]}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setTab('batch')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold px-3.5 h-9 text-xs shadow-sm shrink-0 transition-colors"
-              >
-                <BatchIcon />
-                <span>เซ็นเอกสาร</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => { changeStatus(defaultStatus); setTab('docs'); }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-medium px-3.5 h-9 text-xs shrink-0 transition-colors"
-              >
-                <DocsIcon />
-                <span>ดูเอกสาร</span>
-              </button>
-            </div>
-          </section>
-
-          {/* แผนผังเส้นทางเอกสาร + จำนวนสรุปในที่เดียว (ไม่ซ้ำซ้อน) */}
-          <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3.5 sm:p-4">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
-                <FolderIcon />
-                <h3 className="text-sm font-bold text-slate-900">เส้นทางเอกสาร (Google Drive)</h3>
-              </div>
-              <span className="text-[10px] font-medium text-slate-400 hidden sm:inline">
-                กดแต่ละขั้นเพื่อเปิดดูไฟล์ได้ทันที
-              </span>
-            </div>
-
-            <div className="flex flex-col md:flex-row md:items-stretch gap-2">
-              {/* Step 1: Root / PDF */}
-              <button
-                type="button"
-                onClick={() => { changeStatus('all'); setTab('docs'); }}
-                className="flex-1 text-left rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-slate-100 hover:border-slate-300 px-3.5 py-3 transition-colors flex flex-col justify-between"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-semibold text-slate-500">1. โฟลเดอร์รอเซ็น</span>
-                  <span className="text-sm font-bold text-slate-800 bg-white border border-slate-200 rounded-md px-2 py-0.5 tabular-nums">
-                    {dashLoading && !dash ? '…' : fmtNum((dash?.unsignedCount ?? 0) + (dash?.partialPending ?? 0))}
-                  </span>
-                </div>
-                <p className="text-xs font-bold text-slate-800 mt-1.5 truncate">KVR-258963178 / PDF / …</p>
-                <p className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
-                  ไฟล์ใหม่ {fmtNum(dash?.unsignedCount)} · รอต่อ {fmtNum(dash?.partialPending)}
+        <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 overflow-y-auto thin-scroll">
+          <div className="w-full max-w-6xl mx-auto space-y-2.5 sm:space-y-3">
+            {selectedBatch.length > 0 && (
+              <section className="rounded-2xl bg-blue-950 text-white px-3.5 py-2 sm:px-4 shadow-sm flex items-center justify-between gap-3">
+                <p className="text-xs font-medium text-blue-50 truncate tabular-nums">
+                  มีเอกสารที่เลือกไว้ <span className="font-bold text-amber-300">{fmtNum(selectedBatch.length)}</span> ไฟล์
                 </p>
-              </button>
-
-              <span className="hidden md:grid place-items-center text-slate-300 shrink-0">
-                <ChevronRight />
-              </span>
-
-              {/* Step 2: Signing (HEAD + PCQI) */}
-              <div className="flex-1 rounded-xl border border-blue-200/80 bg-blue-50/40 px-3.5 py-3 flex flex-col justify-between">
-                <span className="text-[10px] font-semibold text-blue-950">2. รอลงนาม (ครบ 2 บทบาท)</span>
-                <div className="grid grid-cols-2 gap-1.5 mt-2">
-                  <button
-                    type="button"
-                    onClick={() => { changeStatus('wait_head'); setTab('docs'); }}
-                    className="text-left rounded-lg bg-white border border-amber-200 hover:bg-amber-50 px-2.5 py-1.5 transition-colors"
-                  >
-                    <p className="text-[10px] font-medium text-amber-700">รอหัวหน้า</p>
-                    <p className="text-lg font-bold text-amber-900 tabular-nums leading-tight">
-                      {dashLoading && !dash ? '…' : fmtNum(dash?.waitingHead)}
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { changeStatus('wait_pcqi'); setTab('docs'); }}
-                    className="text-left rounded-lg bg-white border border-sky-200 hover:bg-sky-50 px-2.5 py-1.5 transition-colors"
-                  >
-                    <p className="text-[10px] font-medium text-sky-700">รอ PCQI</p>
-                    <p className="text-lg font-bold text-sky-900 tabular-nums leading-tight">
-                      {dashLoading && !dash ? '…' : fmtNum(dash?.waitingPcqi)}
-                    </p>
-                  </button>
-                </div>
-              </div>
-
-              <span className="hidden md:grid place-items-center text-slate-300 shrink-0">
-                <ChevronRight />
-              </span>
-
-              {/* Step 3: Output folders */}
-              <div className="flex-1 grid grid-cols-2 md:grid-cols-1 gap-1.5">
                 <button
                   type="button"
-                  onClick={() => { changeStatus('completed'); setTab('docs'); }}
-                  className="text-left rounded-xl border border-emerald-200/80 bg-emerald-50/60 hover:bg-emerald-50 px-3 py-2 flex items-center justify-between gap-2 transition-colors"
+                  onClick={() => setTab('batch')}
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-white font-semibold px-3.5 h-8 text-xs shadow-sm whitespace-nowrap transition-colors"
                 >
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold text-emerald-900 truncate">3. PDF / เซ็นแล้ว / …</p>
-                    <p className="text-[10px] text-emerald-700/80 truncate">อนุมัติครบอัตโนมัติ</p>
-                  </div>
-                  <span className="text-sm font-bold text-emerald-800 bg-white border border-emerald-200 rounded-md px-2 py-0.5 tabular-nums shrink-0">
-                    {dashLoading && !dash ? '…' : fmtNum(dash?.completed)}
-                  </span>
+                  <BatchIcon />
+                  <span>เซ็นต่อ</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => { changeStatus('rejected'); setTab('docs'); }}
-                  className="text-left rounded-xl border border-rose-200/80 bg-rose-50/60 hover:bg-rose-50 px-3 py-2 flex items-center justify-between gap-2 transition-colors"
-                >
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold text-rose-900 truncate">PDF / ไม่อนุมัติ / …</p>
-                    <p className="text-[10px] text-rose-700/80 truncate">ย้ายเมื่อไม่อนุมัติ</p>
-                  </div>
-                  <span className="text-sm font-bold text-rose-800 bg-white border border-rose-200 rounded-md px-2 py-0.5 tabular-nums shrink-0">
-                    {dashLoading && !dash ? '…' : fmtNum(dash?.rejectedCount)}
-                  </span>
-                </button>
-              </div>
-            </div>
-            <p className="mt-3 pt-2.5 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
-              <strong className="text-slate-700">เงื่อนไขการย้ายไฟล์:</strong>{' '}
-              เซ็นครบ 1 บทบาท ไฟล์จะยังอยู่ที่ <span className="font-medium text-slate-700">PDF/…</span> เดิมเพื่อรอเซ็นให้ครบ ·
-              เมื่อครบทั้ง <span className="font-medium text-amber-800">หัวหน้า</span> + <span className="font-medium text-sky-800">PCQI</span> ระบบจะย้ายไป <span className="font-medium text-emerald-800">PDF/เซ็นแล้ว/…</span> อัตโนมัติ (แยกตามโฟลเดอร์ปี/แผนก/ฟอร์มเดิม) ·
-              หากกด <span className="font-medium text-rose-700">ไม่อนุมัติ</span> จะย้ายไป <span className="font-medium text-rose-700">PDF/ไม่อนุมัติ/…</span> ทันที
-            </p>
-          </section>
+              </section>
+            )}
 
-          {/* โฟลเดอร์ที่ปักหมุดที่ใช้บ่อย */}
-          {pinnedItems.length > 0 && (
-            <section className="rounded-2xl bg-white border border-amber-200/80 shadow-sm p-3.5 sm:p-4">
-              <div className="flex items-center justify-between gap-2 mb-2.5">
-                <div className="flex items-center gap-1.5 text-amber-800">
-                  <PinIcon filled />
-                  <h3 className="text-sm font-bold text-slate-900">โฟลเดอร์ที่ปักหมุด</h3>
-                </div>
-                <span className="rounded-md bg-amber-50 text-amber-800 border border-amber-200/70 px-2 py-0.5 text-[11px] font-medium tabular-nums">
-                  {pinnedItems.length} โฟลเดอร์
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {pinnedItems.map(p => (
-                  <div
-                    key={p.id}
-                    className="group flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-amber-50/60 hover:border-amber-300/80 pl-2.5 pr-1.5 py-2 transition-colors"
+            {/* การ์ดสรุปสถานะ 4 ช่อง */}
+            <section className="space-y-1.5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
+                {[
+                  {
+                    status: 'wait_head',
+                    label: 'รอหัวหน้า',
+                    sub: user.role === 'HEAD' ? 'งานของคุณ' : 'รอดำเนินการ',
+                    count: dash?.waitingHead,
+                    ring: user.role === 'HEAD'
+                      ? 'border-amber-300 bg-amber-50/40 hover:bg-amber-50/80 ring-1 ring-inset ring-amber-200'
+                      : 'border-amber-200/80 hover:border-amber-300 bg-white hover:bg-amber-50/30',
+                    dot: 'bg-amber-500',
+                    text: 'text-amber-700',
+                    num: 'text-amber-900',
+                    mine: user.role === 'HEAD'
+                  },
+                  {
+                    status: 'wait_pcqi',
+                    label: 'รอ PCQI',
+                    sub: user.role === 'PCQI' ? 'งานของคุณ' : 'รอดำเนินการ',
+                    count: dash?.waitingPcqi,
+                    ring: user.role === 'PCQI'
+                      ? 'border-sky-300 bg-sky-50/40 hover:bg-sky-50/80 ring-1 ring-inset ring-sky-200'
+                      : 'border-sky-200/80 hover:border-sky-300 bg-white hover:bg-sky-50/30',
+                    dot: 'bg-sky-500',
+                    text: 'text-sky-700',
+                    num: 'text-sky-900',
+                    mine: user.role === 'PCQI'
+                  },
+                  {
+                    status: 'completed',
+                    label: 'อนุมัติครบ',
+                    sub: 'เซ็นครบทั้ง 2 ฝ่าย',
+                    count: dash?.completed,
+                    ring: 'border-emerald-200/80 hover:border-emerald-300 bg-white hover:bg-emerald-50/30',
+                    dot: 'bg-emerald-500',
+                    text: 'text-emerald-700',
+                    num: 'text-emerald-900',
+                    mine: false
+                  },
+                  {
+                    status: 'rejected',
+                    label: 'ไม่อนุมัติ',
+                    sub: 'ส่งกลับแก้ไข',
+                    count: dash?.rejectedCount,
+                    ring: 'border-rose-200/80 hover:border-rose-300 bg-white hover:bg-rose-50/30',
+                    dot: 'bg-rose-500',
+                    text: 'text-rose-700',
+                    num: 'text-rose-900',
+                    mine: false
+                  }
+                ].map(card => (
+                  <button
+                    key={card.status}
+                    type="button"
+                    onClick={() => { changeStatus(card.status); setTab('docs'); }}
+                    className={`text-left rounded-2xl border shadow-sm px-3 py-2.5 sm:px-3.5 transition-all active:scale-[0.99] flex items-center justify-between gap-2 ${card.ring}`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => openPinned(p)}
-                      className="flex-1 min-w-0 flex items-center gap-2 text-left"
-                      title={p.path ? `${p.path} / ${p.name}` : p.name}
-                    >
-                      <FolderIcon />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-slate-800 truncate">{p.name}</p>
-                        <p className="text-[10px] text-slate-400 truncate">
-                          {p.path || 'โฟลเดอร์'}
-                        </p>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${card.dot}`} />
+                        <span className={`text-[11px] sm:text-xs font-bold truncate ${card.text}`}>
+                          {card.label}
+                        </span>
                       </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => togglePin(p)}
-                      title="เลิกปักหมุดโฟลเดอร์"
-                      aria-label={`เลิกปักหมุด ${p.name}`}
-                      className="w-7 h-7 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 grid place-items-center shrink-0 text-sm leading-none"
-                    >
-                      ×
-                    </button>
-                  </div>
+                      <p className={`text-[10px] truncate mt-0.5 ${card.mine ? 'text-blue-900 font-semibold' : 'text-slate-400'}`}>
+                        {card.sub}
+                      </p>
+                    </div>
+                    <span className={`text-xl sm:text-2xl font-bold tabular-nums leading-none shrink-0 ${card.num}`}>
+                      {dashLoading && !dash ? '…' : fmtNum(card.count ?? 0)}
+                    </span>
+                  </button>
                 ))}
               </div>
             </section>
-          )}
 
-          {/* แบ่ง 2 คอลัมน์บนจอใหญ่: รายการรอเซ็นต่อ + ประวัติการเซ็นล่าสุด */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
-          {/* รายการเอกสารที่รอการเซ็นต่อ (กดเปิดเซ็นได้ทันที) */}
-          <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">รายการที่รอเซ็นต่อ</h3>
-              <span className="rounded-md bg-slate-100 text-slate-600 px-2 py-0.5 text-[11px] font-medium tabular-nums">
-                {fmtNum(dash?.partialPending)} ไฟล์
-              </span>
-            </div>
-            <div className="divide-y divide-slate-100">
-              {dash?.pendingFiles?.length ? dash.pendingFiles.map(f => {
-                const isMine = f.waitingFor === user.role;
+            {/* โฟลเดอร์ที่ปักหมุด (ทางลัดเข้าโฟลเดอร์ประจำ) */}
+            {pinnedItems.length > 0 && (
+              <section className="rounded-2xl bg-white border border-amber-200/80 shadow-sm px-3 sm:px-3.5 py-2 flex items-center gap-2 min-w-0">
+                <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 whitespace-nowrap">
+                  <PinIcon filled />
+                  <span>ปักหมุด ({pinnedItems.length})</span>
+                </span>
+                <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto thin-scroll">
+                  {pinnedItems.map(p => (
+                    <div
+                      key={p.id}
+                      className="shrink-0 inline-flex items-center rounded-lg border border-amber-200 bg-amber-50/75 hover:bg-amber-100/80 text-amber-950 overflow-hidden h-7 max-w-[190px] transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openPinned(p)}
+                        title={p.path ? `${p.path} / ${p.name}` : p.name}
+                        className="px-2 h-full inline-flex items-center gap-1 text-[11px] font-medium min-w-0"
+                      >
+                        <span className="truncate">{p.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => togglePin(p)}
+                        title="เลิกปักหมุดโฟลเดอร์"
+                        aria-label={`เลิกปักหมุด ${p.name}`}
+                        className="px-1.5 h-full border-l border-amber-200/80 text-amber-600 hover:bg-rose-50 hover:text-rose-600 text-xs leading-none"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* แผนภูมิแท่งความเคลื่อนไหว (วัน/เดือน/ปี) + การเซ็นล่าสุด */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
+              {/* แผนภูมิแท่งเทียบยอดเซ็น หัวหน้า vs PCQI (สลับดู 7 วัน / เดือน / ปี) */}
+              {(() => {
+                const todayStr = todayBangkok();
+                const curYm = todayStr.slice(0, 7);
+                const curYear = todayStr.slice(0, 4);
+                const curYearNum = Number(curYear) || new Date().getFullYear();
+                const curMonthNum = Number(todayStr.slice(5, 7)) || (new Date().getMonth() + 1);
+
+                const fallbackDay = Array.from({ length: 7 }, (_, i) => {
+                  const d = new Date(Date.now() - (6 - i) * 86_400_000);
+                  const parts = new Intl.DateTimeFormat('en-CA', {
+                    timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit'
+                  }).formatToParts(d);
+                  const y = parts.find(p => p.type === 'year')?.value;
+                  const m = parts.find(p => p.type === 'month')?.value;
+                  const day = parts.find(p => p.type === 'day')?.value;
+                  return { date: y && m && day ? `${y}-${m}-${day}` : '', head: 0, pcqi: 0, total: 0 };
+                });
+                const fallbackMonth = Array.from({ length: 6 }, (_, i) => {
+                  const dt = new Date(Date.UTC(curYearNum, curMonthNum - 1 - (5 - i), 15));
+                  const ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+                  return { date: ym, head: 0, pcqi: 0, total: 0 };
+                });
+                const fallbackYear = Array.from({ length: 5 }, (_, i) => ({
+                  date: String(curYearNum - (4 - i)),
+                  head: 0,
+                  pcqi: 0,
+                  total: 0
+                }));
+
+                const rows = chartPeriod === 'month'
+                  ? (Array.isArray(dash?.monthlyActivity) && dash.monthlyActivity.length ? dash.monthlyActivity : fallbackMonth)
+                  : chartPeriod === 'year'
+                    ? (Array.isArray(dash?.yearlyActivity) && dash.yearlyActivity.length ? dash.yearlyActivity : fallbackYear)
+                    : (Array.isArray(dash?.weeklyActivity) && dash.weeklyActivity.length ? dash.weeklyActivity : fallbackDay);
+
+                const headSum = rows.reduce((sum, r) => sum + (r.head || 0), 0);
+                const pcqiSum = rows.reduce((sum, r) => sum + (r.pcqi || 0), 0);
+                const rawMax = Math.max(0, ...rows.map(r => Math.max(r.head || 0, r.pcqi || 0)));
+                const chartStep = rawMax <= 4 ? 1 : rawMax <= 10 ? 2 : rawMax <= 25 ? 5 : Math.ceil(rawMax / 4 / 5) * 5;
+                const chartMax = Math.max(4, Math.ceil(rawMax / (chartStep * 2)) * (chartStep * 2));
+                const chartMid = Math.round(chartMax / 2);
+                const activeIdx = chartActiveIdx !== null && rows[chartActiveIdx] ? chartActiveIdx : rows.length - 1;
+                const activeItem = rows[activeIdx] || rows[rows.length - 1];
+
+                const formatBucket = (key, idx) => {
+                  if (chartPeriod === 'year') {
+                    const yNum = Number(key);
+                    const be = Number.isFinite(yNum) ? String(yNum + 543) : key;
+                    const isCur = key === curYear;
+                    return { sm: be, full: be, detail: isCur ? `ปี ${be} (ปีนี้)` : `ปี ${be}`, isCurrent: isCur };
+                  }
+                  if (chartPeriod === 'month') {
+                    const y = key.slice(0, 4);
+                    const m = key.slice(5, 7);
+                    const mLabel = MONTH_SHORT[m] || m;
+                    const be = Number(y) ? String(Number(y) + 543) : y;
+                    const prevY = idx > 0 ? (rows[idx - 1]?.date || '').slice(0, 4) : y;
+                    const showYr = idx === 0 || y !== prevY;
+                    const isCur = key === curYm;
+                    return {
+                      sm: showYr ? `${mLabel}${be.slice(-2)}` : mLabel,
+                      full: showYr ? `${mLabel} ${be.slice(-2)}` : mLabel,
+                      detail: isCur ? `${mLabel} ${be} (เดือนนี้)` : `${mLabel} ${be}`,
+                      isCurrent: isCur
+                    };
+                  }
+                  const isToday = key === todayStr;
+                  if (isToday) return { sm: 'วันนี้', full: 'วันนี้', detail: 'วันนี้', isCurrent: true };
+                  if (!key || key.length < 10) return { sm: '-', full: '-', detail: '-', isCurrent: false };
+                  const dayNum = Number(key.slice(8, 10));
+                  const monthNum = Number(key.slice(5, 7));
+                  const monthShort = MONTH_SHORT[key.slice(5, 7)] || key.slice(5, 7);
+                  return {
+                    sm: `${dayNum}/${monthNum}`,
+                    full: `${dayNum} ${monthShort}`,
+                    detail: formatThaiDate(key),
+                    isCurrent: false
+                  };
+                };
+
+                const activeMeta = activeItem ? formatBucket(activeItem.date, activeIdx) : { detail: '-' };
+                const gridColsCls = rows.length <= 5 ? 'grid-cols-5' : rows.length === 6 ? 'grid-cols-6' : 'grid-cols-7';
+                const scopeLabel = chartPeriod === 'month' ? '6 เดือนล่าสุด' : chartPeriod === 'year' ? '5 ปีล่าสุด' : '7 วันล่าสุด';
+
                 return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => handleFileClick(f)}
-                    className={`w-full text-left px-4 py-2.5 flex items-center gap-3 transition-all duration-150 ${
-                      pressedId === f.id
-                        ? 'bg-blue-100/90 scale-[0.985]'
-                        : 'hover:bg-blue-50/60 active:bg-blue-100/80 active:scale-[0.985]'
-                    }`}
-                  >
-                    <PdfIcon />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-slate-800 truncate">{f.name}</p>
-                      <div className="flex items-center gap-1.5 mt-0.5 text-[10px]">
-                        <span className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium border shrink-0 ${
-                          isMine
-                            ? 'bg-amber-50 border-amber-200 text-amber-800'
-                            : 'bg-slate-50 border-slate-200 text-slate-600'
-                        }`}>
-                          รอ{ROLES[f.waitingFor] || f.waitingFor}
+                  <section className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
+                    <div className="shrink-0 px-3.5 h-9 sm:h-10 border-b border-slate-100 flex items-center justify-between gap-2">
+                      <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">ความเคลื่อนไหวล่าสุด</h3>
+                      <div className="shrink-0 inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/70 gap-0.5" role="tablist" aria-label="ช่วงเวลาแผนภูมิ">
+                        {[
+                          { id: 'day' as const, label: '7 วัน' },
+                          { id: 'month' as const, label: 'เดือน' },
+                          { id: 'year' as const, label: 'ปี' }
+                        ].map(opt => {
+                          const active = chartPeriod === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={active}
+                              onClick={() => {
+                                setChartPeriod(opt.id);
+                                setChartActiveIdx(null);
+                              }}
+                              className={`px-2 sm:px-2.5 h-6 rounded-md text-[10px] sm:text-[11px] whitespace-nowrap transition-colors ${
+                                active
+                                  ? 'bg-white text-blue-950 font-bold shadow-xs'
+                                  : 'text-slate-600 hover:text-slate-900 font-medium'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="px-3 sm:px-3.5 pt-2.5 flex items-center justify-between gap-2 text-[10px] sm:text-[11px]">
+                      <span className="text-slate-400 truncate">{scopeLabel} (ฉบับ)</span>
+                      <div className="shrink-0 flex items-center gap-2.5 sm:gap-3 text-slate-600 tabular-nums whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-[3px] bg-amber-500 shrink-0" aria-hidden="true" />
+                          <span>หัวหน้า</span>
+                          <span className="font-bold text-slate-900">{dashLoading && !dash ? '…' : fmtNum(headSum)}</span>
                         </span>
-                        <span className="text-slate-400 truncate">
-                          โดย {f.lastBy}
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-[3px] bg-sky-500 shrink-0" aria-hidden="true" />
+                          <span>PCQI</span>
+                          <span className="font-bold text-slate-900">{dashLoading && !dash ? '…' : fmtNum(pcqiSum)}</span>
                         </span>
                       </div>
                     </div>
-                    <ChevronRight />
-                  </button>
-                );
-              }) : (
-                <div className="p-6 text-center text-xs text-slate-400">
-                  {dashLoading ? 'กำลังโหลดรายการรอเซ็น…' : 'ยังไม่มีเอกสารที่รอเซ็นต่อ'}
-                </div>
-              )}
-            </div>
-          </section>
 
-          {/* ประวัติการเซ็นล่าสุด */}
-          <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">การเซ็นล่าสุด</h3>
-              <span className="rounded-md bg-slate-100 text-slate-600 px-2 py-0.5 text-[11px] font-medium tabular-nums">
-                {fmtNum(dash?.totalSignatures)} รายการ
-              </span>
-            </div>
-            <div className="divide-y divide-slate-100">
-              {dash?.recent?.length ? dash.recent.map((r, i) => (
-                <div key={`${r.file_id}-${r.signed_at}-${i}`} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-800 truncate">{r.name}</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      {ROLES[r.role] || r.role} · หน้า {r.page}
-                    </p>
-                  </div>
-                  <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
-                    {new Date(r.signed_at).toLocaleString('th-TH', {
-                      day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
-                    })}
+                    <div className="flex-1 px-2.5 sm:px-3.5 pt-1.5 pb-2 flex flex-col justify-between min-h-[195px] sm:min-h-[220px]">
+                      {dashLoading && !dash ? (
+                        <div className="flex-1 flex items-end justify-between gap-2 px-4 pb-6 pt-4 animate-pulse">
+                          {Array.from({ length: rows.length }, (_, i) => (
+                            <div key={i} className="flex-1 flex items-end justify-center gap-1 h-32">
+                              <div className="w-2.5 sm:w-3.5 rounded-t bg-amber-100" style={{ height: `${30 + ((i * 23) % 60)}%` }} />
+                              <div className="w-2.5 sm:w-3.5 rounded-t bg-sky-100" style={{ height: `${25 + ((i * 31) % 65)}%` }} />
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="flex-1 flex flex-col min-h-0">
+                          <div className="relative flex-1 flex items-stretch min-h-[146px] sm:min-h-[166px]">
+                            {/* แกน Y ซ้าย */}
+                            <div className="w-6 sm:w-7 shrink-0 flex flex-col justify-between items-end pr-1.5 pb-6 text-[9px] sm:text-[10px] text-slate-400 tabular-nums select-none">
+                              <span>{fmtNum(chartMax)}</span>
+                              <span>{fmtNum(chartMid)}</span>
+                              <span>0</span>
+                            </div>
+
+                            {/* พื้นที่กราฟ + เส้นอ้างอิง */}
+                            <div className="relative flex-1 min-w-0 flex flex-col">
+                              <div className="relative flex-1">
+                                {/* เส้นตารางแนวนอน */}
+                                <div className="absolute inset-x-0 top-0 bottom-0 pointer-events-none flex flex-col justify-between">
+                                  <div className="border-t border-dashed border-slate-100" />
+                                  <div className="border-t border-dashed border-slate-100" />
+                                  <div className="border-t border-slate-200/80" />
+                                </div>
+
+                                {/* คอลัมน์แท่ง */}
+                                <div className={`relative z-10 h-full grid ${gridColsCls} gap-0.5 sm:gap-1.5 items-end pt-4`}>
+                                  {rows.map((d, idx) => {
+                                    const headVal = d.head || 0;
+                                    const pcqiVal = d.pcqi || 0;
+                                    const headPct = Math.round((headVal / chartMax) * 100);
+                                    const pcqiPct = Math.round((pcqiVal / chartMax) * 100);
+                                    const selected = idx === activeIdx;
+                                    const meta = formatBucket(d.date, idx);
+                                    return (
+                                      <button
+                                        key={d.date || idx}
+                                        type="button"
+                                        onMouseEnter={() => setChartActiveIdx(idx)}
+                                        onFocus={() => setChartActiveIdx(idx)}
+                                        onClick={() => setChartActiveIdx(idx)}
+                                        title={`${meta.detail}: หัวหน้า ${fmtNum(headVal)} ฉบับ · PCQI ${fmtNum(pcqiVal)} ฉบับ`}
+                                        className={`h-full rounded-t-lg px-0.5 flex items-end justify-center gap-0.5 sm:gap-1 transition-colors ${
+                                          selected ? 'bg-slate-100/75' : 'hover:bg-slate-50/80'
+                                        }`}
+                                      >
+                                        <div className="w-2.5 sm:w-3.5 md:w-4 h-full flex flex-col items-center justify-end">
+                                          {headVal > 0 && (
+                                            <span className="text-[9px] sm:text-[10px] font-bold text-amber-700 tabular-nums leading-none mb-0.5">
+                                              {fmtNum(headVal)}
+                                            </span>
+                                          )}
+                                          <div
+                                            className={`w-full rounded-t-[3px] sm:rounded-t-[4px] transition-all duration-300 ${
+                                              headVal > 0 ? 'bg-amber-500' : 'bg-slate-200/80'
+                                            }`}
+                                            style={{
+                                              height: headVal > 0 ? `${headPct}%` : '2px',
+                                              minHeight: headVal > 0 ? '4px' : '2px'
+                                            }}
+                                          />
+                                        </div>
+
+                                        <div className="w-2.5 sm:w-3.5 md:w-4 h-full flex flex-col items-center justify-end">
+                                          {pcqiVal > 0 && (
+                                            <span className="text-[9px] sm:text-[10px] font-bold text-sky-700 tabular-nums leading-none mb-0.5">
+                                              {fmtNum(pcqiVal)}
+                                            </span>
+                                          )}
+                                          <div
+                                            className={`w-full rounded-t-[3px] sm:rounded-t-[4px] transition-all duration-300 ${
+                                              pcqiVal > 0 ? 'bg-sky-500' : 'bg-slate-200/80'
+                                            }`}
+                                            style={{
+                                              height: pcqiVal > 0 ? `${pcqiPct}%` : '2px',
+                                              minHeight: pcqiVal > 0 ? '4px' : '2px'
+                                            }}
+                                          />
+                                        </div>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* แกน X ช่วงเวลา */}
+                              <div className={`h-6 grid ${gridColsCls} gap-0.5 sm:gap-1.5 items-center pt-1`}>
+                                {rows.map((d, idx) => {
+                                  const meta = formatBucket(d.date, idx);
+                                  const selected = idx === activeIdx;
+                                  return (
+                                    <button
+                                      key={`lbl-${d.date || idx}`}
+                                      type="button"
+                                      onClick={() => setChartActiveIdx(idx)}
+                                      className={`text-center text-[9px] sm:text-[10px] tabular-nums truncate whitespace-nowrap leading-none py-0.5 rounded ${
+                                        selected
+                                          ? 'font-bold text-blue-950'
+                                          : meta.isCurrent
+                                            ? 'font-semibold text-slate-700'
+                                            : 'text-slate-400 hover:text-slate-600'
+                                      }`}
+                                    >
+                                      <span className="sm:hidden">{meta.sm}</span>
+                                      <span className="hidden sm:inline">{meta.full}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+
+                          {headSum === 0 && pcqiSum === 0 && (
+                            <p className="text-center text-[11px] text-slate-400 pb-1">
+                              ยังไม่มีเอกสารที่เซ็นในช่วง{scopeLabel}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* แถบสรุปช่วงที่เลือก + ทางลัดเข้าหน้ารายวัน */}
+                    <div className="shrink-0 px-3.5 py-2 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between gap-2 text-[11px]">
+                      <div className="min-w-0 flex items-center gap-1.5 text-slate-600 truncate tabular-nums">
+                        <span className="font-semibold text-slate-800 shrink-0">{activeMeta.detail}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">
+                          หัวหน้า <strong className="text-amber-800">{fmtNum(activeItem?.head ?? 0)}</strong> · PCQI <strong className="text-sky-800">{fmtNum(activeItem?.pcqi ?? 0)}</strong> ฉบับ
+                        </span>
+                      </div>
+                      {activeItem?.date && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (chartPeriod === 'day') {
+                              selectDailyDate(activeItem.date);
+                            } else if (chartPeriod === 'month') {
+                              setDailyYear(activeItem.date.slice(0, 4));
+                              setDailyMonth(activeItem.date.slice(5, 7));
+                              loadDaily(dailyDate);
+                            } else {
+                              setDailyYear(activeItem.date);
+                              setDailyMonth('');
+                              loadDaily(dailyDate);
+                            }
+                            setTab('daily');
+                          }}
+                          className="shrink-0 text-[11px] font-semibold text-blue-900 hover:text-blue-950 hover:underline whitespace-nowrap"
+                        >
+                          ดูรายวัน ›
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                );
+              })()}
+
+              {/* ประวัติการเซ็นล่าสุด */}
+              <section className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
+                <div className="shrink-0 px-3.5 h-9 sm:h-10 border-b border-slate-100 flex items-center justify-between gap-2">
+                  <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">การเซ็นล่าสุด</h3>
+                  <span className="shrink-0 text-[10px] sm:text-[11px] text-slate-400 whitespace-nowrap">
+                    เฉพาะของคุณ
                   </span>
                 </div>
-              )) : (
-                <div className="p-6 text-center text-xs text-slate-400">
-                  {dashLoading ? 'กำลังโหลดประวัติ…' : 'ยังไม่มีประวัติการเซ็น'}
+
+                <div className="max-h-[270px] lg:max-h-[305px] overflow-y-auto thin-scroll divide-y divide-slate-100 flex-1">
+                  {dashLoading && !dash ? (
+                    <div className="divide-y divide-slate-100">
+                      {Array.from({ length: 5 }, (_, i) => (
+                        <div key={i} className="px-3.5 py-2.5 flex items-center gap-2.5 animate-pulse">
+                          <div className="w-7 h-7 rounded-lg bg-slate-100 shrink-0" />
+                          <div className="flex-1 space-y-1.5">
+                            <div className="h-3 rounded bg-slate-100" style={{ width: `${55 + (i % 3) * 14}%` }} />
+                            <div className="h-2.5 rounded bg-slate-100" style={{ width: '40%' }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : dash?.recent?.length ? dash.recent.map((r, i) => {
+                    const pagesList = Array.isArray(r.pages) && r.pages.length ? r.pages : [r.page];
+                    const pagesText = pagesList.length > 3
+                      ? `${pagesList.length} หน้า`
+                      : `หน้า ${pagesList.join(', ')}`;
+                    const statusText = r.doc_status === 'completed'
+                      ? { label: 'อนุมัติครบ', cls: 'text-emerald-700' }
+                      : r.doc_status === 'rejected'
+                        ? { label: 'ไม่อนุมัติ', cls: 'text-rose-600' }
+                        : { label: 'รอเซ็นต่อ', cls: 'text-amber-700' };
+                    return (
+                      <button
+                        key={`${r.file_id}-${r.role}-${r.signed_at}-${i}`}
+                        type="button"
+                        onClick={() => {
+                          setDailyStatusFilter('all');
+                          setDailyQuery(r.file_name || '');
+                          if (r.doc_date) selectDailyDate(r.doc_date);
+                          else loadDaily(dailyDate);
+                          setTab('daily');
+                        }}
+                        className="w-full text-left px-3 sm:px-3.5 py-2 hover:bg-blue-50/50 active:bg-blue-100/50 flex items-center justify-between gap-2.5 transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 text-[9px] font-bold tracking-tight shrink-0">
+                            PDF
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-slate-800 truncate leading-snug" title={r.file_name || r.name}>
+                              {r.file_name || r.name}
+                            </p>
+                            <p className="text-[10px] text-slate-500 leading-tight mt-0.5 truncate flex items-center gap-1">
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                r.role === 'HEAD' ? 'bg-amber-500' : 'bg-sky-500'
+                              }`} aria-hidden="true" />
+                              <span className="truncate">
+                                {ROLES[r.role] || r.role} · {pagesText}{r.folder_path ? ` · ${r.folder_path}` : ''}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right tabular-nums">
+                          <p className={`text-[10px] font-semibold leading-tight ${statusText.cls}`}>
+                            {statusText.label}
+                          </p>
+                          <p className="text-[10px] text-slate-400 leading-tight mt-0.5 whitespace-nowrap">
+                            {new Date(r.signed_at).toLocaleString('th-TH', {
+                              day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+                            })}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  }) : (
+                    <div className="p-6 text-center text-xs text-slate-400">
+                      ยังไม่มีประวัติการเซ็น
+                    </div>
+                  )}
                 </div>
-              )}
+              </section>
             </div>
-          </section>
           </div>
+
+          {msg && (
+            <div className="fixed bottom-16 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
+              <div role="status" className="pointer-events-auto text-xs font-medium text-white bg-blue-950/92 backdrop-blur-md border border-blue-950 rounded-full shadow-lg px-3.5 py-1.5 flex items-center gap-2.5">
+                <span>{msg}</span>
+                <button className="text-blue-200 hover:text-white font-semibold leading-none" onClick={() => setMsg('')} aria-label="ปิดแจ้งเตือน">×</button>
+              </div>
+            </div>
+          )}
         </main>
       )}
 
@@ -2009,7 +1955,6 @@ export default function Page() {
         };
 
         const selectedIdSet = new Set(selectedBatch.map(x => x.id));
-        const allVisibleSelected = signableVisibleItems.length > 0 && signableVisibleItems.every(f => selectedIdSet.has(f.id));
 
         const toggleDailyGroupFiles = files => {
           const signable = files.filter(isSignableDaily);
@@ -2032,12 +1977,12 @@ export default function Page() {
               key={f.id}
               type="button"
               onClick={() => (dailySelectMode && signable ? toggleBatchFile(f) : handleFileClick(f))}
-              className={`w-full text-left px-3 py-2 flex items-center gap-2.5 transition-colors ${
+              className={`w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center gap-2.5 transition-colors ${
                 checked
                   ? 'bg-blue-50/90 ring-1 ring-inset ring-blue-300'
                   : dailySelectMode && !signable
                     ? 'opacity-55 hover:bg-slate-50'
-                    : 'hover:bg-blue-50/60 active:bg-blue-100/80'
+                    : 'hover:bg-blue-50/60 active:bg-blue-100/70'
               }`}
             >
               {dailySelectMode && (
@@ -2053,45 +1998,47 @@ export default function Page() {
                   <span className="w-4 h-4 shrink-0" aria-hidden="true" />
                 )
               )}
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-rose-50 text-rose-600 border border-rose-100 text-[9px] font-bold shrink-0">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 text-[9px] font-bold tracking-tight shrink-0">
                 PDF
               </span>
-              <div className="flex-1 min-w-0">
-                <p className="text-[13px] font-medium text-slate-800 truncate leading-snug" title={f.name}>{f.name}</p>
-                {dailyGroupBy !== 'folder' && f.folderPath && (
-                  <p className="text-[10px] text-slate-400 truncate leading-tight" title={f.folderPath}>{f.folderPath}</p>
-                )}
+              <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-medium text-slate-800 truncate leading-snug" title={f.name}>{f.name}</p>
+                  {dailyGroupBy !== 'folder' && f.folderPath && (
+                    <p className="text-[10px] text-slate-400 truncate leading-tight" title={f.folderPath}>{f.folderPath}</p>
+                  )}
+                </div>
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 shrink-0">
+                  {!dailySelectMode && checked && (
+                    <span className="inline-flex items-center rounded-md bg-blue-900 px-1.5 py-0.5 text-[10px] font-semibold text-white whitespace-nowrap">
+                      เลือกแล้ว
+                    </span>
+                  )}
+                  {f.status === 'rejected' ? (
+                    <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 whitespace-nowrap">
+                      ไม่อนุมัติ
+                    </span>
+                  ) : f.status === 'completed' ? (
+                    <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 whitespace-nowrap">
+                      อนุมัติครบ
+                    </span>
+                  ) : (
+                    <>
+                      {!uniqueRoles.includes('HEAD') && (
+                        <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 whitespace-nowrap">
+                          รอหัวหน้า
+                        </span>
+                      )}
+                      {!uniqueRoles.includes('PCQI') && (
+                        <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800 whitespace-nowrap">
+                          รอ PCQI
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {!dailySelectMode && checked && (
-                  <span className="inline-flex items-center rounded-md bg-blue-900 px-1.5 py-0.5 text-[10px] font-semibold text-white whitespace-nowrap">
-                    เลือกแล้ว
-                  </span>
-                )}
-                {f.status === 'rejected' ? (
-                  <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 whitespace-nowrap">
-                    ไม่อนุมัติ
-                  </span>
-                ) : f.status === 'completed' ? (
-                  <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 whitespace-nowrap">
-                    อนุมัติครบ
-                  </span>
-                ) : (
-                  <>
-                    {!uniqueRoles.includes('HEAD') && (
-                      <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 whitespace-nowrap">
-                        รอหัวหน้า
-                      </span>
-                    )}
-                    {!uniqueRoles.includes('PCQI') && (
-                      <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800 whitespace-nowrap">
-                        รอ PCQI
-                      </span>
-                    )}
-                  </>
-                )}
-                {!dailySelectMode && <ChevronRight />}
-              </div>
+              {!dailySelectMode && <ChevronRight />}
             </button>
           );
         };
@@ -2117,298 +2064,432 @@ export default function Page() {
         };
 
         return (
-          <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-2 overflow-hidden">
-            {/* มือถือ: แถบเลือกวันแนวนอนกระชับ คั่นด้วยเดือน/ปีย่อ */}
-            <div className="lg:hidden shrink-0 flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5">
-              {filteredDates.slice(0, 45).flatMap((d, idx, arr) => {
-                const active = activeDailyDate === d.date;
-                const ym = d.date.slice(0, 7);
-                const prevYm = idx > 0 ? arr[idx - 1].date.slice(0, 7) : '';
-                const nodes = [];
-                if (ym !== prevYm) {
-                  nodes.push(
-                    <span
-                      key={`hdr-${ym}`}
-                      className="shrink-0 inline-flex items-center px-2 h-7 rounded-lg bg-blue-50 text-blue-950 border border-blue-100 text-[10px] font-bold tracking-tight"
-                    >
-                      {MONTH_SHORT[d.date.slice(5, 7)] || d.date.slice(5, 7)} {shortYear2(d.date.slice(0, 4))}
-                    </span>
-                  );
-                }
-                const dotCls = active
-                  ? 'bg-white'
-                  : d.rejectedCount > 0
-                    ? 'bg-rose-500'
-                    : d.signedCount >= d.total && d.total > 0
-                      ? 'bg-emerald-500'
-                      : 'bg-amber-400';
-                nodes.push(
-                  <button
-                    key={d.date}
-                    type="button"
-                    onClick={() => selectDailyDate(d.date)}
-                    title={`${shortDateWithYear(d.date)} · ${fmtNum(d.total)} รายการ`}
-                    className={`shrink-0 rounded-lg border px-2 h-7 text-[11px] flex items-center gap-1.5 tabular-nums transition-colors ${
-                      active
-                        ? 'bg-blue-900 text-white border-blue-900 shadow-sm font-semibold'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50/60'
-                    }`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} aria-hidden="true" />
-                    <span>{shortDayLabel(d.date)}</span>
-                    <span className={`px-1 rounded text-[10px] font-bold ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
-                      {fmtNum(d.total)}
-                    </span>
-                  </button>
-                );
-                return nodes;
-              })}
-              {!filteredDates.length && !dailyLoading && (
-                <span className="text-xs text-slate-400 px-1">ไม่มีวันที่ในช่วงที่เลือก</span>
-              )}
-            </div>
-
-            {/* เนื้อหาหลัก: แถบวันย่อแบ่ง ปี > เดือน ด้านซ้าย (คอม) + รายการเอกสารด้านขวา */}
-            <div className="flex-1 min-h-0 flex gap-2.5 overflow-hidden">
-              <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
-                <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-1.5 shrink-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-xs font-bold text-slate-800 truncate">วันที่ทั้งหมด</span>
-                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 rounded px-1.5 py-0.5 tabular-nums shrink-0">
-                      {fmtNum(filteredDates.length)} วัน
-                    </span>
-                  </div>
-                  {dailyYearGroups.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={toggleAllPeriods}
-                      className="text-[10px] font-medium text-blue-900 hover:text-blue-950 hover:bg-blue-50 rounded px-1.5 py-0.5 shrink-0"
-                    >
-                      {allPeriodsCollapsed ? 'ขยาย' : 'ย่อ'}
-                    </button>
-                  )}
-                </div>
-                <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-2 space-y-2">
-                  {dailyLoading && !allDates.length ? (
-                    <p className="p-4 text-center text-xs text-slate-400">กำลังโหลด…</p>
-                  ) : dailyYearGroups.length === 0 ? (
-                    <p className="p-4 text-center text-xs text-slate-400">ไม่พบข้อมูลในช่วงที่เลือก</p>
-                  ) : dailyYearGroups.map(yg => {
-                    const yearCollapsed = !!dailyCollapsedPeriods[yg.key];
-                    return (
-                      <div key={yg.key} className="space-y-1">
-                        <button
-                          type="button"
-                          onClick={() => togglePeriod(yg.key)}
-                          className="w-full px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/70 flex items-center justify-between gap-1.5 text-left transition-colors"
-                        >
-                          <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
-                            <span className="text-[9px] text-slate-400">{yearCollapsed ? '▸' : '▾'}</span>
-                            <span>ปี {shortYearLabel(yg.year)}</span>
-                          </span>
-                          <div className="flex items-center gap-1 text-[10px] font-semibold tabular-nums shrink-0">
-                            <span className="text-slate-400">{yg.months.length} ด.</span>
-                            <span className="px-1.5 rounded bg-white border border-slate-200/80 text-slate-700">
-                              {fmtNum(yg.total)}
-                            </span>
-                          </div>
-                        </button>
-                        {!yearCollapsed && (
-                          <div className="ml-2 pl-2 border-l border-slate-200/80 space-y-1.5 pt-0.5">
-                            {yg.months.map(mg => {
-                              const monthCollapsed = !!dailyCollapsedPeriods[mg.key];
-                              return (
-                                <div key={mg.key} className="space-y-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => togglePeriod(mg.key)}
-                                    className="w-full px-1.5 py-0.5 rounded-md hover:bg-blue-50/70 flex items-center justify-between gap-1 text-left transition-colors"
-                                  >
-                                    <span className="text-[11px] font-bold text-blue-950 flex items-center gap-1 truncate">
-                                      <span className="text-[9px] text-blue-600">{monthCollapsed ? '▸' : '▾'}</span>
-                                      <span>{MONTH_SHORT[mg.month] || mg.month}</span>
-                                      <span className="text-[10px] font-normal text-slate-400">({mg.days.length})</span>
-                                    </span>
-                                    <div className="flex items-center gap-1 text-[10px] font-semibold tabular-nums shrink-0">
-                                      {mg.signed > 0 && <span className="text-emerald-700">✓{fmtNum(mg.signed)}</span>}
-                                      {mg.rejected > 0 && <span className="text-rose-600">×{fmtNum(mg.rejected)}</span>}
-                                      <span className="text-slate-500">{fmtNum(mg.total)}</span>
-                                    </div>
-                                  </button>
-                                  {!monthCollapsed && (
-                                    <div className="grid grid-cols-2 gap-1">
-                                      {mg.days.map(d => {
-                                        const active = activeDailyDate === d.date;
-                                        const allDone = d.total > 0 && d.signedCount >= d.total && d.rejectedCount === 0;
-                                        const dotCls = active
-                                          ? 'bg-white'
-                                          : d.rejectedCount > 0
-                                            ? 'bg-rose-500'
-                                            : allDone
-                                              ? 'bg-emerald-500'
-                                              : 'bg-amber-400';
-                                        const tooltip = `${shortDateWithYear(d.date)} · รวม ${fmtNum(d.total)}${d.signedCount > 0 ? ` · อนุมัติครบ ${fmtNum(d.signedCount)}` : ''}${d.rejectedCount > 0 ? ` · ไม่อนุมัติ ${fmtNum(d.rejectedCount)}` : ''}`;
-                                        return (
-                                          <button
-                                            key={d.date}
-                                            type="button"
-                                            onClick={() => selectDailyDate(d.date)}
-                                            title={tooltip}
-                                            className={`rounded-lg border px-1.5 h-7 flex items-center justify-between gap-1 text-[11px] tabular-nums transition-colors ${
-                                              active
-                                                ? 'bg-blue-900 text-white border-blue-900 font-semibold shadow-sm'
-                                                : 'bg-slate-50/60 hover:bg-blue-50 border-slate-200/70 hover:border-blue-200 text-slate-700'
-                                            }`}
-                                          >
-                                            <span className="flex items-center gap-1 min-w-0">
-                                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} aria-hidden="true" />
-                                              <span className="truncate">{shortDayLabel(d.date)}</span>
-                                            </span>
-                                            <span className={`text-[10px] font-bold shrink-0 ${active ? 'text-blue-100' : 'text-slate-500'}`}>
-                                              {fmtNum(d.total)}
-                                            </span>
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="px-3 py-1.5 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between text-[10px] text-slate-500 shrink-0">
-                  <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />รอ</span>
-                  <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />ครบ</span>
-                  <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-rose-500" />ไม่ผ่าน</span>
-                </div>
-              </aside>
-
-              {/* รายการเอกสารในวันที่เลือก */}
-              <section className="flex-1 min-w-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm flex flex-col min-h-0 overflow-hidden">
-                <div className="px-3 py-2 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <h3 className="text-xs sm:text-sm font-bold text-slate-800 truncate">
-                      {formatThaiDate(activeDailyDate)}
-                    </h3>
-                    <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                      {fmtNum(visibleDayItems.length)} รายการ
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 w-full sm:w-auto">
-                    <div className="relative flex-1 sm:w-44 min-w-0">
-                      <span className="absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none">
-                        <SearchIcon />
-                      </span>
-                      <input
-                        value={dailyQuery}
-                        onChange={e => setDailyQuery(e.target.value)}
-                        placeholder="ค้นหาชื่อไฟล์/โฟลเดอร์…"
-                        className="w-full rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white pl-7 pr-6 h-7 text-[11px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
-                      />
-                      {dailyQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setDailyQuery('')}
-                          aria-label="ล้างคำค้นหา"
-                          className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs px-1"
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                    <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 gap-0.5 shrink-0" role="group" aria-label="จัดกลุ่มเอกสาร">
-                      {[
-                        { id: 'folder', label: 'โฟลเดอร์' },
-                        { id: 'status', label: 'สถานะ' },
-                        { id: 'none', label: 'ทั้งหมด' }
-                      ].map(opt => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setDailyGroupBy(opt.id)}
-                          className={`px-2 h-6 rounded-md text-[11px] font-medium transition-colors ${
-                            dailyGroupBy === opt.id
-                              ? 'bg-white text-blue-950 shadow-sm'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                    {dailyGroupBy !== 'none' && docGroups.length > 1 && (
+          <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col overflow-hidden">
+            {/* การ์ดเดียวรวมทุกส่วนของหน้ารายวัน: แถบวันที่ + แผงตัวกรอง (เปิดจากแถบบน) + แถบวัน (คอม) + รายการเอกสาร */}
+            <section className="flex-1 min-h-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
+              {/* ส่วนหัวรวม: แถบวันที่ 1 แถวคงที่ + แผงตัวกรอง (รูปแบบเดียวกับหน้าเอกสาร) */}
+              <div className="shrink-0 border-b border-slate-100 bg-slate-50/75">
+                <div className="px-2.5 sm:px-3 h-10 flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <div className="inline-flex items-center gap-1 min-w-0">
                       <button
                         type="button"
-                        onClick={toggleAllGroups}
-                        title={allGroupsCollapsed ? 'ขยายทุกกลุ่ม' : 'ย่อทุกกลุ่ม'}
-                        className="hidden sm:inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2 h-7 text-[11px] text-slate-600 shrink-0"
+                        disabled={activeDailyDateIdx < 0 || activeDailyDateIdx + 1 >= filteredDailyDates.length}
+                        onClick={goOlderDay}
+                        title="วันก่อนหน้า"
+                        aria-label="วันก่อนหน้า"
+                        className="lg:hidden w-6 h-6 rounded-md border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 hover:text-blue-950 grid place-items-center text-slate-600 disabled:opacity-30 shrink-0 transition-colors"
                       >
-                        {allGroupsCollapsed ? 'ขยายทั้งหมด' : 'ย่อทั้งหมด'}
+                        ‹
                       </button>
-                    )}
+                      <label className="relative inline-flex items-center gap-1 px-1 h-6 rounded-md hover:bg-white/80 cursor-pointer lg:cursor-default min-w-0">
+                        <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                          {formatThaiDate(activeDailyDate)}
+                        </span>
+                        <span className="lg:hidden text-[10px] text-slate-400">▾</span>
+                        <input
+                          type="date"
+                          aria-label="เลือกวันที่"
+                          value={activeDailyDate}
+                          onChange={e => selectDailyDate(e.target.value)}
+                          className="lg:hidden absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={activeDailyDateIdx <= 0}
+                        onClick={goNewerDay}
+                        title="วันถัดไป"
+                        aria-label="วันถัดไป"
+                        className="lg:hidden w-6 h-6 rounded-md border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 hover:text-blue-950 grid place-items-center text-slate-600 disabled:opacity-30 shrink-0 transition-colors"
+                      >
+                        ›
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectDailyDate(todayBangkok())}
+                        className="lg:hidden shrink-0 rounded-md border border-sky-200 bg-sky-50 hover:bg-sky-100 px-1.5 h-6 text-[10px] font-semibold text-sky-800 whitespace-nowrap"
+                      >
+                        วันนี้
+                      </button>
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-400 tabular-nums shrink-0">
+                      · {fmtNum(visibleDayItems.length)}
+                    </span>
                   </div>
                 </div>
 
-                {(dailySelectMode || selectedBatch.length > 0) && (
-                  <div className="px-3 py-1.5 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {dailySelectMode && signableVisibleItems.length > 0 && (
+                {/* แผงตัวกรองทั้งหมด (รูปแบบเดียวกับหน้าเอกสารทุกประการ) */}
+                {dailyFilterOpen && (
+                  <div className="px-2.5 sm:px-3 py-2 border-t border-slate-200/70 bg-white space-y-2">
+                    {/* 1. แถบสถานะ 5 ปุ่ม */}
+                    <div className="grid grid-cols-5 sm:inline-flex items-center p-0.5 rounded-xl bg-slate-100/90 border border-slate-200/70 gap-0.5 w-full sm:w-auto" role="radiogroup" aria-label="กรองสถานะรายวัน">
+                      {STATUS_OPTIONS.map(opt => {
+                        const active = dailyStatusFilter === opt.id;
+                        const count = opt.id in dayStats ? dayStats[opt.id] : 0;
+                        const shortLabel =
+                          opt.id === 'wait_head'
+                            ? 'หัวหน้า'
+                            : opt.id === 'wait_pcqi'
+                              ? 'PCQI'
+                              : opt.id === 'completed'
+                                ? 'ครบ'
+                                : opt.id === 'rejected'
+                                  ? 'ไม่ผ่าน'
+                                  : 'ทั้งหมด';
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => setDailyStatusFilter(opt.id)}
+                            title={`${opt.label} (${fmtNum(count)})`}
+                            className={`inline-flex items-center justify-center gap-0.5 sm:gap-1 rounded-[9px] border px-1 sm:px-2.5 h-7 text-[10px] sm:text-[11px] font-medium tabular-nums whitespace-nowrap min-w-0 transition-colors ${
+                              active
+                                ? `${opt.active} shadow-sm`
+                                : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                            }`}
+                          >
+                            <span className="sm:hidden truncate">{shortLabel}</span>
+                            <span className="hidden sm:inline">{opt.label}</span>
+                            <span className={`text-[9px] sm:text-[10px] font-bold tabular-nums shrink-0 ${active ? 'text-white/90' : 'text-slate-400'}`}>
+                              {fmtNum(count)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* 2. ค้นหา + จัดกลุ่ม + ปี + เดือน (โครงสร้างเดียวกับหน้าเอกสาร) */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-1.5">
+                      <div className="relative flex-1 min-w-0">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                          <SearchIcon />
+                        </span>
+                        <input
+                          value={dailyQuery}
+                          onChange={e => setDailyQuery(e.target.value)}
+                          placeholder="ค้นหาชื่อไฟล์หรือโฟลเดอร์…"
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white pl-7 pr-6 h-8 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800"
+                        />
+                        {dailyQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setDailyQuery('')}
+                            aria-label="ล้างคำค้นหา"
+                            className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs px-1"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-3 sm:flex items-center gap-1 shrink-0">
+                        <select
+                          aria-label="จัดกลุ่มเอกสาร"
+                          value={dailyGroupBy}
+                          onChange={e => setDailyGroupBy(e.target.value)}
+                          className="min-w-0 sm:min-w-[96px] rounded-lg border border-slate-200 bg-slate-50/70 px-1.5 sm:px-2 h-8 text-[10px] sm:text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                        >
+                          <option value="folder">กลุ่ม: โฟลเดอร์</option>
+                          <option value="status">กลุ่ม: สถานะ</option>
+                          <option value="none">ไม่จัดกลุ่ม</option>
+                        </select>
+                        <select
+                          aria-label="กรองตามปี"
+                          value={dailyYear}
+                          onChange={e => handleDailyYearChange(e.target.value)}
+                          className="min-w-0 sm:min-w-[74px] rounded-lg border border-slate-200 bg-slate-50/70 px-1.5 sm:px-2 h-8 text-[10px] sm:text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                        >
+                          <option value="">ทุกปี</option>
+                          {dailyYears.map(y => (
+                            <option key={y} value={y}>{Number(y) + 543}</option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="กรองตามเดือน"
+                          value={dailyMonth}
+                          onChange={e => handleDailyMonthChange(e.target.value)}
+                          className="min-w-0 sm:min-w-[82px] rounded-lg border border-slate-200 bg-slate-50/70 px-1.5 sm:px-2 h-8 text-[10px] sm:text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                        >
+                          <option value="">ทุกเดือน</option>
+                          {MONTHS.filter(([m]) => !dailyYear || monthsInSelectedYear.includes(m)).map(([m, label]) => (
+                            <option key={m} value={m}>{label}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* เนื้อหาหลักภายในกล่องเดียวกัน: แถบวัน (คอม) + รายการเอกสาร */}
+              <div className="flex-1 min-h-0 flex overflow-hidden">
+                <aside className="hidden lg:flex lg:flex-col w-56 xl:w-60 shrink-0 border-r border-slate-100 bg-white overflow-hidden">
+                  <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs font-bold text-slate-800 truncate">วันที่ทั้งหมด</span>
+                      <span className="text-[10px] font-bold text-slate-600 bg-white border border-slate-200/80 rounded-full px-1.5 py-0 leading-[16px] tabular-nums shrink-0">
+                        {fmtNum(filteredDates.length)} วัน
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => selectDailyDate(todayBangkok())}
+                        className="text-[10px] font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded px-1.5 py-0.5 transition-colors"
+                      >
+                        วันนี้
+                      </button>
+                      {dailyYearGroups.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => toggleDailyGroupFiles(signableVisibleItems)}
-                          className="rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors"
+                          onClick={toggleAllPeriods}
+                          className="text-[10px] font-medium text-blue-900 hover:text-blue-950 hover:bg-blue-100/70 rounded px-1.5 py-0.5 transition-colors"
                         >
-                          {allVisibleSelected ? 'ยกเลิกทั้งหมด' : `เลือกทั้งวัน (${fmtNum(signableVisibleItems.length)})`}
+                          {allPeriodsCollapsed ? 'ขยาย' : 'ย่อ'}
                         </button>
                       )}
-                      {selectedBatch.length > 0 && (
+                    </div>
+                  </div>
+                  <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-2 space-y-1.5">
+                    {dailyLoading && !allDates.length ? (
+                      <div className="space-y-1.5 p-1">
+                        {Array.from({ length: 4 }, (_, i) => (
+                          <div key={i} className="h-7 rounded-lg bg-slate-100 animate-pulse" />
+                        ))}
+                      </div>
+                    ) : dailyYearGroups.length === 0 ? (
+                      <p className="p-4 text-center text-xs text-slate-400">ไม่พบข้อมูลในช่วงที่เลือก</p>
+                    ) : dailyYearGroups.map(yg => {
+                      const yearCollapsed = !!dailyCollapsedPeriods[yg.key];
+                      return (
+                        <div key={yg.key} className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => togglePeriod(yg.key)}
+                            className="w-full px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/70 flex items-center justify-between gap-1.5 text-left transition-colors"
+                          >
+                            <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
+                              <span className="text-[9px] text-slate-400">{yearCollapsed ? '▸' : '▾'}</span>
+                              <span>ปี {shortYearLabel(yg.year)}</span>
+                            </span>
+                            <div className="flex items-center gap-1 text-[10px] font-semibold tabular-nums shrink-0">
+                              <span className="text-slate-400">{yg.months.length} ด.</span>
+                              <span className="px-1.5 rounded bg-white border border-slate-200/80 text-slate-700">
+                                {fmtNum(yg.total)}
+                              </span>
+                            </div>
+                          </button>
+                          {!yearCollapsed && (
+                            <div className="ml-1.5 pl-2 border-l border-slate-200/80 space-y-1.5 pt-0.5">
+                              {yg.months.map(mg => {
+                                const monthCollapsed = !!dailyCollapsedPeriods[mg.key];
+                                return (
+                                  <div key={mg.key} className="space-y-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => togglePeriod(mg.key)}
+                                      className="w-full px-1.5 py-0.5 rounded-md hover:bg-blue-50/70 flex items-center justify-between gap-1 text-left transition-colors"
+                                    >
+                                      <span className="text-[11px] font-bold text-blue-950 flex items-center gap-1 truncate">
+                                        <span className="text-[9px] text-blue-600">{monthCollapsed ? '▸' : '▾'}</span>
+                                        <span>{MONTH_SHORT[mg.month] || mg.month}</span>
+                                        <span className="text-[10px] font-normal text-slate-400">({mg.days.length})</span>
+                                      </span>
+                                      <div className="flex items-center gap-1 text-[10px] font-semibold tabular-nums shrink-0">
+                                        {mg.signed > 0 && <span className="text-emerald-700">✓{fmtNum(mg.signed)}</span>}
+                                        {mg.rejected > 0 && <span className="text-rose-600">×{fmtNum(mg.rejected)}</span>}
+                                        <span className="text-slate-500">{fmtNum(mg.total)}</span>
+                                      </div>
+                                    </button>
+                                    {!monthCollapsed && (
+                                      <div className="grid grid-cols-2 gap-1">
+                                        {mg.days.map(d => {
+                                          const active = activeDailyDate === d.date;
+                                          const allDone = d.total > 0 && d.signedCount >= d.total && d.rejectedCount === 0;
+                                          const dotCls = active
+                                            ? 'bg-white'
+                                            : d.rejectedCount > 0
+                                              ? 'bg-rose-500'
+                                              : allDone
+                                                ? 'bg-emerald-500'
+                                                : 'bg-amber-400';
+                                          const tooltip = `${shortDateWithYear(d.date)} · รวม ${fmtNum(d.total)}${d.signedCount > 0 ? ` · อนุมัติครบ ${fmtNum(d.signedCount)}` : ''}${d.rejectedCount > 0 ? ` · ไม่อนุมัติ ${fmtNum(d.rejectedCount)}` : ''}`;
+                                          return (
+                                            <button
+                                              key={d.date}
+                                              type="button"
+                                              onClick={() => selectDailyDate(d.date)}
+                                              title={tooltip}
+                                              className={`rounded-lg border px-1.5 h-[26px] flex items-center justify-between gap-1 text-[11px] tabular-nums transition-colors ${
+                                                active
+                                                  ? 'bg-blue-900 text-white border-blue-900 font-semibold shadow-sm'
+                                                  : 'bg-slate-50/60 hover:bg-blue-50 border-slate-200/70 hover:border-blue-200 text-slate-700'
+                                              }`}
+                                            >
+                                              <span className="flex items-center gap-1 min-w-0">
+                                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} aria-hidden="true" />
+                                                <span className="truncate">{shortDayLabel(d.date)}</span>
+                                              </span>
+                                              <span className={`text-[10px] font-bold shrink-0 ${active ? 'text-blue-100' : 'text-slate-500'}`}>
+                                                {fmtNum(d.total)}
+                                              </span>
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="px-3 py-1.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between text-[10px] text-slate-500 shrink-0">
+                    <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />รอ</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />ครบ</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-rose-500" />ไม่ผ่าน</span>
+                  </div>
+                </aside>
+
+                {/* รายการเอกสารในวันที่เลือก */}
+                <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
+
+                {(dailySelectMode || selectedBatch.length > 0) && (
+                  <div className="shrink-0 flex items-center gap-2 px-2.5 sm:px-3 h-10 border-b border-blue-100 bg-blue-50/55">
+                    {dailySelectMode ? (
+                      <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto thin-scroll">
+                        <span className="text-[11px] font-medium text-slate-500 shrink-0 mr-0.5">เลือก:</span>
+                        {[5, 10, 20].map(n => (
+                          <button
+                            key={n}
+                            type="button"
+                            disabled={signableVisibleItems.length === 0}
+                            onClick={() => selectFirstN(signableVisibleItems, n)}
+                            className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors shrink-0"
+                          >
+                            {n}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={signableVisibleItems.length === 0}
+                          onClick={() => selectFirstN(signableVisibleItems, signableVisibleItems.length)}
+                          className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
+                        >
+                          ทั้งหมด ({fmtNum(signableVisibleItems.length)})
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!selectedBatch.length}
+                          onClick={() => setSelectedBatch([])}
+                          className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-500 disabled:opacity-35 whitespace-nowrap transition-colors"
+                        >
+                          ล้าง
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                        <span className="text-[11px] font-medium text-blue-950 truncate tabular-nums">
+                          เลือกไว้ {fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)} ไฟล์
+                        </span>
                         <button
                           type="button"
                           onClick={() => setSelectedBatch([])}
-                          className="rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-600 whitespace-nowrap transition-colors"
+                          className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-500 whitespace-nowrap transition-colors"
                         >
-                          ล้างที่เลือก
+                          ล้าง
                         </button>
-                      )}
-                      {dailySelectMode && signableVisibleItems.length === 0 && (
-                        <span className="text-[11px] text-slate-500">ไม่มีเอกสารที่รอเซ็นในรายการนี้</span>
-                      )}
-                    </div>
+                      </div>
+                    )}
                     <button
                       type="button"
                       disabled={!selectedBatch.length}
                       onClick={() => {
                         setDailySelectMode(false);
+                        setSelectMode(false);
                         setTab('batch');
                       }}
-                      className="inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 h-7 text-[11px] font-semibold disabled:opacity-40 shadow-sm whitespace-nowrap tabular-nums transition-colors"
+                      className="shrink-0 w-[86px] sm:w-[116px] inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white h-7 text-[11px] font-semibold disabled:opacity-40 shadow-sm whitespace-nowrap tabular-nums transition-colors"
                     >
-                      เซ็นเอกสาร ({fmtNum(selectedBatch.length)})
+                      <span className="sm:hidden">เซ็น ({fmtNum(selectedBatch.length)})</span>
+                      <span className="hidden sm:inline">เซ็น ({fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)})</span>
                     </button>
                   </div>
                 )}
 
                 <div className="flex-1 min-h-0 overflow-y-auto thin-scroll">
                   {dailyLoading ? (
-                    <div className="p-8 text-center text-xs text-blue-900 flex items-center justify-center gap-2">
-                      <RefreshIcon spin />
-                      <span>กำลังโหลดรายการเอกสาร…</span>
+                    <div className="p-2.5 sm:p-3 space-y-2">
+                      <div className="flex items-center justify-center gap-2 py-1 text-xs font-medium text-blue-900">
+                        <RefreshIcon spin />
+                        <span>กำลังโหลดรายการเอกสาร…</span>
+                      </div>
+                      <div className="rounded-xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
+                        {Array.from({ length: 5 }, (_, i) => (
+                          <div key={i} className="flex items-center gap-2.5 px-3 py-2 animate-pulse">
+                            <div className="w-7 h-7 rounded-lg bg-slate-200/80 shrink-0" />
+                            <div className="h-3.5 rounded-md bg-slate-200/80 flex-1" style={{ maxWidth: `${45 + (i % 3) * 18}%` }} />
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   ) : visibleDayItems.length === 0 ? (
-                    <div className="p-10 text-center text-xs text-slate-400">
-                      {dayItems.length === 0 ? 'ไม่มีเอกสารในวันที่เลือก' : 'ไม่พบเอกสารตามตัวกรองที่เลือก'}
+                    <div className="py-10 px-4 flex flex-col items-center justify-center gap-2 text-center">
+                      <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 grid place-items-center">
+                        <FolderIcon />
+                      </div>
+                      <p className="text-sm font-medium text-slate-600">
+                        {dayItems.length === 0 ? 'ไม่มีเอกสารในวันที่เลือก' : 'ไม่พบเอกสารตามตัวกรองที่เลือก'}
+                      </p>
+                      {(dailyQuery || dailyStatusFilter !== 'all') && (
+                        <div className="mt-1 flex items-center gap-2">
+                          {dailyQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setDailyQuery('')}
+                              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3 h-8 text-xs font-medium transition-colors"
+                            >
+                              ล้างคำค้นหา
+                            </button>
+                          )}
+                          {dailyStatusFilter !== 'all' && (
+                            <button
+                              type="button"
+                              onClick={() => setDailyStatusFilter('all')}
+                              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3 h-8 text-xs font-medium transition-colors"
+                            >
+                              ดูทั้งหมด ({fmtNum(dayStats.all)})
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ) : dailyGroupBy === 'none' ? (
                     <div className="divide-y divide-slate-100">
                       {visibleDayItems.map(renderDailyFileRow)}
                     </div>
                   ) : (
-                    <div className="p-2 space-y-1.5">
+                    <div className="p-2 sm:p-2.5 space-y-1.5">
+                      {docGroups.length > 1 && (
+                        <div className="flex items-center justify-between px-0.5">
+                          <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                            {fmtNum(docGroups.length)} กลุ่ม
+                          </span>
+                          <button
+                            type="button"
+                            onClick={toggleAllGroups}
+                            className="text-[11px] font-medium text-blue-900 hover:text-blue-950 px-1.5 py-0.5 rounded hover:bg-blue-50 transition-colors"
+                          >
+                            {allGroupsCollapsed ? 'ขยายทั้งหมด' : 'ย่อทั้งหมด'}
+                          </button>
+                        </div>
+                      )}
                       {docGroups.map(g => {
                         const collapsed = !!dailyCollapsedGroups[g.key];
                         const groupSignable = g.files.filter(isSignableDaily);
@@ -2417,8 +2498,8 @@ export default function Page() {
                         const groupSomeSelected = groupSelectedCount > 0 && !groupAllSelected;
                         return (
                           <div key={g.key} className="rounded-xl border border-slate-200/80 overflow-hidden bg-white">
-                            <div className="w-full px-3 py-1.5 bg-slate-50/90 hover:bg-slate-100/80 flex items-center justify-between gap-2 transition-colors">
-                              <div className="flex-1 min-w-0 flex items-center gap-2.5">
+                            <div className="w-full px-2.5 py-1.5 bg-slate-50/85 hover:bg-slate-100/80 flex items-center justify-between gap-2 transition-colors">
+                              <div className="flex-1 min-w-0 flex items-center gap-2">
                                 {dailySelectMode && (
                                   groupSignable.length > 0 ? (
                                     <input
@@ -2443,7 +2524,9 @@ export default function Page() {
                                 >
                                   <span className="text-[10px] text-slate-400 shrink-0">{collapsed ? '▸' : '▾'}</span>
                                   {g.isFolder ? (
-                                    <FolderIcon />
+                                    <svg className="w-4 h-4 shrink-0 text-amber-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                      <path d="M2.25 6.75A2.25 2.25 0 0 1 4.5 4.5h4.379a2.25 2.25 0 0 1 1.59.659l1.06 1.06a.75.75 0 0 0 .531.22H19.5a2.25 2.25 0 0 1 2.25 2.25v9A2.25 2.25 0 0 1 19.5 19.94h-15a2.25 2.25 0 0 1-2.25-2.25v-10.94Z" />
+                                    </svg>
                                   ) : (
                                     <span className={`w-2 h-2 rounded-full shrink-0 ${g.dot}`} aria-hidden="true" />
                                   )}
@@ -2478,10 +2561,11 @@ export default function Page() {
                     </div>
                   )}
                 </div>
-              </section>
-            </div>
+                </div>
+              </div>
+            </section>
             {msg && (
-              <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
+              <div className="fixed bottom-16 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
                 <div role="status" className="pointer-events-auto text-xs font-medium text-white bg-blue-950/92 backdrop-blur-md border border-blue-950 rounded-full shadow-lg px-3.5 py-1.5 flex items-center gap-2.5">
                   <span>{msg}</span>
                   <button className="text-blue-200 hover:text-white font-semibold leading-none" onClick={() => setMsg('')} aria-label="ปิดแจ้งเตือน">×</button>
@@ -2500,107 +2584,55 @@ export default function Page() {
           profileForm.displayName.trim() !== savedDisplayName.trim() ||
           profileForm.firstName.trim() !== savedFirstName.trim() ||
           profileForm.lastName.trim() !== savedLastName.trim();
-        const previewName =
-          profileForm.displayName.trim() ||
-          [profileForm.firstName.trim(), profileForm.lastName.trim()].filter(Boolean).join(' ') ||
-          user.name ||
-          user.username ||
-          '';
         const isErrMsg = profileMsg.includes('ไม่') || profileMsg.includes('เต็ม');
 
         return (
-          <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2 sm:py-4 overflow-y-auto thin-scroll">
-            <div className="w-full max-w-5xl mx-auto space-y-2.5 sm:space-y-3">
-              {/* การ์ดข้อมูลบัญชี + สถิติย่อ + ออกจากระบบ */}
-              <section className="rounded-2xl bg-blue-950 text-white shadow-md shadow-blue-950/10 px-3.5 py-2.5 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
-                <div className="flex items-center justify-between gap-2.5 min-w-0">
-                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-white/15 border border-white/25 text-white text-base sm:text-lg font-bold grid place-items-center shrink-0">
-                      {(user.name || user.username || 'U').slice(0, 1).toUpperCase()}
-                    </div>
-                    <div className="min-w-0">
-                      <h2 className="text-sm sm:text-base font-bold text-white truncate leading-tight">
-                        {user.name}
-                      </h2>
-                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="text-[11px] text-blue-100/85 truncate">@{user.username}</span>
-                        <span className="inline-flex items-center rounded-full bg-white/15 border border-white/25 px-2 py-0 text-[10px] font-medium text-blue-50 leading-[16px]">
-                          {ROLES[user.role]}
-                        </span>
-                      </div>
+          <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 overflow-y-auto thin-scroll">
+            <div className="w-full max-w-4xl mx-auto space-y-2.5 sm:space-y-3">
+              {/* แถบข้อมูลบัญชี + ปุ่มออกจากระบบ (แถวเดียวกระชับ) */}
+              <section className="rounded-2xl bg-blue-950 text-white shadow-md shadow-blue-950/10 px-3.5 py-2.5 sm:px-5 sm:py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/15 border border-white/25 text-white text-base font-bold grid place-items-center shrink-0">
+                    {(user.name || user.username || 'U').slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-bold text-white truncate leading-tight">
+                      {user.name}
+                    </h2>
+                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <span className="text-[11px] text-blue-100/85 truncate">@{user.username}</span>
+                      <span className="inline-flex items-center rounded-full bg-white/15 border border-white/25 px-2 py-0 text-[10px] font-medium text-blue-50 leading-[16px]">
+                        {ROLES[user.role]}
+                      </span>
                     </div>
                   </div>
-
-                  {/* ปุ่มออกจากระบบบนมือถือ (แถวเดียวกับชื่อ) */}
-                  <button
-                    type="button"
-                    onClick={() => setLogoutConfirm(true)}
-                    className="sm:hidden shrink-0 inline-flex items-center justify-center gap-1 rounded-xl border border-white/20 bg-white/10 hover:bg-rose-500/85 active:scale-[0.98] text-white font-semibold px-2.5 h-8 text-[11px] whitespace-nowrap transition-colors"
-                  >
-                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
-                    </svg>
-                    <span>ออก</span>
-                  </button>
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-2.5 shrink-0">
-                  <div className="flex-1 sm:flex-initial grid grid-cols-3 gap-1.5 sm:gap-2">
-                    <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1 text-center min-w-[68px] sm:min-w-[76px]">
-                      <p className="text-[10px] text-blue-100/80 leading-tight truncate">เซ็นแล้ว</p>
-                      <p className="text-sm font-bold text-white tabular-nums leading-tight mt-0.5">
-                        {dashLoading && !dash ? '…' : fmtNum(dash?.mySignedCount ?? 0)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => { changeStatus(defaultStatus); setTab('docs'); }}
-                      className="rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-2.5 py-1 text-center min-w-[68px] sm:min-w-[76px] transition-colors"
-                    >
-                      <p className="text-[10px] text-blue-100/80 leading-tight truncate">รอฉันเซ็น</p>
-                      <p className="text-sm font-bold text-amber-300 tabular-nums leading-tight mt-0.5">
-                        {dashLoading && !dash ? '…' : fmtNum(myPendingCount)}
-                      </p>
-                    </button>
-                    <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1 text-center min-w-[68px] sm:min-w-[76px]">
-                      <p className="text-[10px] text-blue-100/80 leading-tight truncate">ลายเซ็น</p>
-                      <p className="text-sm font-bold text-emerald-300 tabular-nums leading-tight mt-0.5">
-                        {savedSigs.length}/3
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* ปุ่มออกจากระบบบนคอม */}
-                  <button
-                    type="button"
-                    onClick={() => setLogoutConfirm(true)}
-                    className="hidden sm:inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-rose-500 hover:border-rose-500 active:scale-[0.98] text-white font-semibold px-3 h-9 text-xs whitespace-nowrap transition-colors"
-                  >
-                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
-                    </svg>
-                    <span>ออกจากระบบ</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setLogoutConfirm(true)}
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-rose-500 hover:border-rose-500 active:scale-[0.98] text-white font-semibold px-3 h-8 sm:h-9 text-xs whitespace-nowrap transition-colors"
+                >
+                  <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
+                  </svg>
+                  <span className="sm:hidden">ออก</span>
+                  <span className="hidden sm:inline">ออกจากระบบ</span>
+                </button>
               </section>
 
-              {/* 2 การ์ดหลักสมดุล: ข้อมูลชื่อ + ลายเซ็นที่บันทึกไว้ */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
+              {/* 2 การ์ดหลักกระชับ: ข้อมูลชื่อ + ลายเซ็นที่บันทึกไว้ */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
                 {/* ข้อมูลชื่อผู้ใช้ */}
                 <form
                   onSubmit={saveProfile}
-                  className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3 sm:p-4 flex flex-col gap-2.5"
+                  className="md:col-span-7 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3.5 sm:p-4 flex flex-col gap-2.5"
                 >
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-6 h-6 rounded-lg bg-blue-50 text-blue-900 grid place-items-center shrink-0">
-                        <UserIcon />
-                      </span>
-                      <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">ข้อมูลชื่อผู้ใช้</h3>
-                    </div>
-                    <span className="text-[10px] text-slate-500 bg-slate-50 border border-slate-200/70 rounded-md px-2 py-0.5 truncate max-w-[165px] sm:max-w-[240px]">
-                      แสดงเป็น: <strong className="text-slate-800 font-semibold">{previewName}</strong>
+                  <div className="flex items-center gap-2 pb-1.5 border-b border-slate-100">
+                    <span className="w-6 h-6 rounded-lg bg-blue-50 text-blue-900 grid place-items-center shrink-0">
+                      <UserIcon />
                     </span>
+                    <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">ข้อมูลชื่อผู้ใช้</h3>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 sm:gap-2.5 text-xs">
@@ -2633,7 +2665,7 @@ export default function Page() {
                     </label>
                   </div>
 
-                  <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+                  <div className="mt-auto flex items-center justify-between gap-2 pt-1 min-h-[32px]">
                     <p
                       role="status"
                       className={`text-[11px] font-medium truncate min-w-0 ${
@@ -2641,12 +2673,10 @@ export default function Page() {
                           ? isErrMsg
                             ? 'text-rose-600'
                             : 'text-emerald-700'
-                          : profileDirty
-                            ? 'text-amber-700'
-                            : 'text-slate-400'
+                          : 'text-amber-700'
                       }`}
                     >
-                      {profileMsg || (profileDirty ? 'มีการแก้ไขที่ยังไม่บันทึก' : 'ข้อมูลล่าสุดถูกบันทึกแล้ว')}
+                      {profileMsg || (profileDirty ? 'ยังไม่บันทึกการแก้ไข' : '')}
                     </p>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {profileDirty && (
@@ -2669,14 +2699,14 @@ export default function Page() {
                         disabled={profileSaving || !profileDirty}
                         className="inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold px-3.5 h-8 text-xs shadow-sm disabled:opacity-40 whitespace-nowrap transition-colors"
                       >
-                        {profileSaving ? 'กำลังบันทึก…' : 'บันทึกข้อมูล'}
+                        {profileSaving ? 'กำลังบันทึก…' : 'บันทึก'}
                       </button>
                     </div>
                   </div>
                 </form>
 
-                {/* ลายเซ็นที่บันทึกไว้ */}
-                <section className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3 sm:p-4 flex flex-col gap-2.5">
+                {/* ลายเซ็นที่บันทึกไว้ (แตะช่องว่างเพื่อเพิ่มได้โดยตรง ไม่ซ้ำปุ่ม) */}
+                <section className="md:col-span-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm p-3.5 sm:p-4 flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="w-6 h-6 rounded-lg bg-amber-50 text-amber-700 grid place-items-center shrink-0">
@@ -2684,28 +2714,21 @@ export default function Page() {
                           <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
                         </svg>
                       </span>
-                      <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">
-                        ลายเซ็น ({savedSigs.length}/3)
-                      </h3>
+                      <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">ลายเซ็น</h3>
                     </div>
-                    <button
-                      type="button"
-                      disabled={savedSigs.length >= 3}
-                      onClick={() => setProfilePadOpen(true)}
-                      className="shrink-0 inline-flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold px-2.5 h-7 text-[11px] whitespace-nowrap disabled:opacity-45 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 transition-colors"
-                    >
-                      {savedSigs.length >= 3 ? 'เต็มแล้ว' : '+ เพิ่มลายเซ็น'}
-                    </button>
+                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums shrink-0">
+                      {savedSigs.length}/3
+                    </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 gap-2 flex-1">
                     {[0, 1, 2].map(idx => {
                       const item = savedSigs[idx];
                       const isPrimary = idx === 0;
                       return item ? (
                         <div
                           key={idx}
-                          className={`group relative h-[92px] sm:h-[108px] rounded-xl border p-1.5 flex flex-col items-center justify-between transition-colors ${
+                          className={`group relative min-h-[100px] sm:min-h-[120px] rounded-xl border p-1.5 flex flex-col items-center justify-between transition-colors ${
                             isPrimary
                               ? 'border-blue-300 bg-blue-50/40 ring-1 ring-inset ring-blue-100'
                               : 'border-slate-200 bg-slate-50/70'
@@ -2739,13 +2762,13 @@ export default function Page() {
                             <button
                               type="button"
                               onClick={() => handleSetPrimaryProfileSig(idx)}
-                              className="shrink-0 w-full rounded-md bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[9px] font-semibold text-slate-600 hover:text-blue-900 h-4 leading-none transition-colors"
+                              className="shrink-0 w-full rounded-md bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-[9px] font-semibold text-slate-600 hover:text-blue-900 h-5 leading-none transition-colors"
                             >
                               ตั้งเป็นหลัก
                             </button>
                           ) : (
-                            <span className="shrink-0 text-[9px] font-medium text-blue-800/80 h-4 leading-4">
-                              ใช้ค่าเริ่มต้น
+                            <span className="shrink-0 text-[9px] font-medium text-blue-800/80 h-5 leading-5">
+                              ค่าเริ่มต้น
                             </span>
                           )}
                         </div>
@@ -2754,61 +2777,16 @@ export default function Page() {
                           key={idx}
                           type="button"
                           onClick={() => setProfilePadOpen(true)}
-                          className="h-[92px] sm:h-[108px] rounded-xl border border-dashed border-slate-300 bg-slate-50/40 hover:bg-blue-50/50 hover:border-blue-300 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-blue-900 transition-colors"
+                          className="min-h-[100px] sm:min-h-[120px] rounded-xl border border-dashed border-slate-300 bg-slate-50/40 hover:bg-blue-50/50 hover:border-blue-300 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-blue-900 transition-colors"
                         >
-                          <span className="text-base leading-none font-light">+</span>
+                          <span className="text-lg leading-none font-light">+</span>
                           <span className="text-[10px] font-medium">เพิ่ม</span>
                         </button>
                       );
                     })}
                   </div>
-
-                  <p className="mt-auto text-[10px] sm:text-[11px] text-slate-400 leading-snug">
-                    {savedSigs.length >= 3
-                      ? 'ครบ 3/3 แล้ว ลบของเดิมก่อนหากต้องการเปลี่ยนใหม่'
-                      : 'ลายเซ็น “หลัก” จะถูกเลือกอัตโนมัติในหน้าเซ็นเอกสาร'}
-                  </p>
                 </section>
               </div>
-
-              {/* แถบโฟลเดอร์ที่ปักหมุดแบบกระชับ */}
-              <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm px-3 sm:px-4 py-2 sm:py-2.5 flex items-center gap-2 min-w-0">
-                <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 whitespace-nowrap">
-                  <span className="text-amber-500"><PinIcon filled={pinnedItems.length > 0} /></span>
-                  <span>ปักหมุด ({pinnedItems.length})</span>
-                </span>
-                {pinnedItems.length > 0 ? (
-                  <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto thin-scroll">
-                    {pinnedItems.map(p => (
-                      <div
-                        key={p.id}
-                        className="shrink-0 inline-flex items-center rounded-lg border border-amber-200 bg-amber-50/80 hover:bg-amber-100/80 text-amber-950 overflow-hidden h-7 max-w-[180px]"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => openPinned(p)}
-                          title={p.path ? `${p.path} / ${p.name}` : p.name}
-                          className="px-2 h-full inline-flex items-center gap-1 text-[11px] font-medium min-w-0"
-                        >
-                          <span className="truncate">{p.name}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => togglePin(p)}
-                          aria-label={`เลิกปักหมุด ${p.name}`}
-                          className="px-1.5 h-full border-l border-amber-200/80 text-amber-600 hover:bg-rose-50 hover:text-rose-600 text-xs leading-none"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="flex-1 min-w-0 text-[11px] text-slate-400 truncate">
-                    ยังไม่มีโฟลเดอร์ที่ปักหมุด — กดปักหมุดได้จากหน้าเอกสาร
-                  </p>
-                )}
-              </section>
             </div>
 
             {msg && (
@@ -2824,32 +2802,9 @@ export default function Page() {
       })()}
 
       {tab === 'docs' && (
-      <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-2">
-        {/* มือถือ: ช่องค้นหาสั้นๆ ใต้แถบบน */}
-        <div className="sm:hidden shrink-0 relative">
-          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
-            <SearchIcon />
-          </span>
-          <input
-            className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-7 h-9 text-xs text-slate-900 placeholder:text-slate-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800"
-            placeholder="ค้นหาโฟลเดอร์หรือไฟล์ PDF…"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-          />
-          {query && (
-            <button
-              type="button"
-              aria-label="ล้างคำค้นหา"
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 grid place-items-center text-xs"
-              onClick={() => setQuery('')}
-            >
-              ×
-            </button>
-          )}
-        </div>
-
+      <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-2">
         {msg && (
-          <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
+          <div className="fixed bottom-16 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
             <div role="status" className="pointer-events-auto text-xs font-medium text-white bg-blue-950/92 backdrop-blur-md border border-blue-950 rounded-full shadow-lg px-3.5 py-1.5 flex items-center gap-2.5">
               <span>{msg}</span>
               <button className="text-blue-200 hover:text-white font-semibold leading-none" onClick={() => setMsg('')} aria-label="ปิดแจ้งเตือน">×</button>
@@ -2858,17 +2813,175 @@ export default function Page() {
         )}
 
         <section className="flex-1 min-h-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col relative">
+          {/* ส่วนหัวรวม: ตำแหน่งโฟลเดอร์ + แผงตัวกรอง (เปิดจากแถบบน รูปแบบเดียวกับหน้ารายวัน) */}
+          <div className="shrink-0 border-b border-slate-100 bg-slate-50/75">
+            {/* แถวเดียวคงที่: ตำแหน่งโฟลเดอร์ + จำนวน */}
+            <div className="px-2.5 sm:px-3 h-10 flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                {breadcrumbs.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label="ย้อนกลับหนึ่งชั้น"
+                    title={`กลับไปที่ ${breadcrumbs[breadcrumbs.length - 2].name}`}
+                    onClick={() => openFolder(breadcrumbs[breadcrumbs.length - 2].id)}
+                    className="shrink-0 w-6 h-6 rounded-md border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 hover:text-blue-950 text-slate-600 grid place-items-center transition-colors"
+                  >
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                      <path fillRule="evenodd" d="M12.78 15.78a.75.75 0 0 1-1.06 0l-5.25-5.25a.75.75 0 0 1 0-1.06l5.25-5.25a.75.75 0 1 1 1.06 1.06L8.06 10l4.72 4.72a.75.75 0 0 1 0 1.06Z" clipRule="evenodd" />
+                    </svg>
+                  </button>
+                )}
+                <nav aria-label="ตำแหน่งโฟลเดอร์" className="flex items-center gap-0.5 min-w-0 overflow-x-auto thin-scroll text-[11px] sm:text-xs">
+                  {breadcrumbs.length > 0 ? breadcrumbs.map((b, i) => {
+                    const isLast = i === breadcrumbs.length - 1;
+                    const isFirst = i === 0;
+                    return (
+                      <span key={b.id} className="flex items-center gap-0.5 shrink-0">
+                        {i > 0 && <ChevronRight />}
+                        <button
+                          type="button"
+                          title={b.name}
+                          onClick={() => !isLast && openFolder(b.id)}
+                          className={`inline-flex items-center gap-1 rounded px-1 h-5 whitespace-nowrap ${
+                            isLast ? 'text-blue-950 font-semibold cursor-default' : 'text-slate-500 hover:text-slate-900'
+                          }`}
+                        >
+                          {isFirst && (
+                            <svg className="w-3 h-3 shrink-0 text-blue-900" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                              <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3h3.379a2.5 2.5 0 0 1 1.768.732l.621.622a1 1 0 0 0 .707.292H15.5A2.5 2.5 0 0 1 18 7.146V14.5A2.5 2.5 0 0 1 15.5 17h-11A2.5 2.5 0 0 1 2 14.5v-9Z" />
+                            </svg>
+                          )}
+                          <span className="max-w-[140px] sm:max-w-[240px] truncate">{b.name}</span>
+                        </button>
+                      </span>
+                    );
+                  }) : (
+                    <span className="px-1 text-slate-400">PDF</span>
+                  )}
+                </nav>
+                <span className="text-[11px] font-semibold text-slate-400 tabular-nums shrink-0">
+                  · {fmtNum(visibleFolders.length + visibleFiles.length)}
+                </span>
+              </div>
+            </div>
+
+                {/* แผงตัวกรองทั้งหมด (รูปแบบเดียวกับหน้ารายวันทุกประการ) */}
+                {filterOpen && (
+                  <div className="px-2.5 sm:px-3 py-2 border-t border-slate-200/70 bg-white space-y-2">
+                    {/* 1. แถบสถานะ 5 ปุ่ม */}
+                    <div className="grid grid-cols-5 sm:inline-flex items-center p-0.5 rounded-xl bg-slate-100/90 border border-slate-200/70 gap-0.5 w-full sm:w-auto" role="radiogroup" aria-label="ตัวเลือกสถานะเอกสาร">
+                      {STATUS_OPTIONS.map(opt => {
+                        const active = statusFilter === opt.id;
+                        const count = statusCounts && opt.id in statusCounts ? statusCounts[opt.id] : null;
+                        const shortLabel =
+                          opt.id === 'wait_head'
+                            ? 'หัวหน้า'
+                            : opt.id === 'wait_pcqi'
+                              ? 'PCQI'
+                              : opt.id === 'completed'
+                                ? 'ครบ'
+                                : opt.id === 'rejected'
+                                  ? 'ไม่ผ่าน'
+                                  : 'ทั้งหมด';
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            title={count !== null ? `${opt.label} (${fmtNum(count)})` : opt.label}
+                            onClick={() => changeStatus(opt.id)}
+                            className={`inline-flex items-center justify-center gap-0.5 sm:gap-1 rounded-[9px] border px-1 sm:px-2.5 h-7 text-[10px] sm:text-[11px] font-medium tabular-nums whitespace-nowrap min-w-0 transition-colors ${
+                              active
+                                ? `${opt.active} shadow-sm`
+                                : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                            }`}
+                          >
+                            <span className="sm:hidden truncate">{shortLabel}</span>
+                            <span className="hidden sm:inline">{opt.label}</span>
+                            {count !== null && (
+                              <span className={`text-[9px] sm:text-[10px] font-bold tabular-nums shrink-0 ${
+                                active ? 'text-white/90' : 'text-slate-400'
+                              }`}>
+                                {fmtNum(count)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* 2. ค้นหา + เรียง + ปี + เดือน (เรียงแบบเดียวกับหน้ารายวัน) */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-1.5">
+                      <div className="relative flex-1 min-w-0">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                          <SearchIcon />
+                        </span>
+                        <input
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50/80 focus:bg-white pl-7 pr-6 h-8 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800"
+                          placeholder="ค้นหาโฟลเดอร์หรือไฟล์ PDF…"
+                          value={query}
+                          onChange={e => setQuery(e.target.value)}
+                        />
+                        {query && (
+                          <button
+                            type="button"
+                            aria-label="ล้างคำค้นหา"
+                            className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs px-1"
+                            onClick={() => setQuery('')}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-3 sm:flex items-center gap-1 shrink-0">
+                        <select
+                          aria-label="เรียงจาก"
+                          className="min-w-0 sm:min-w-[88px] rounded-lg border border-slate-200 bg-slate-50/70 px-1.5 sm:px-2 h-8 text-[10px] sm:text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                          value={sortBy}
+                          onChange={e => { setPageIdx(0); setSortBy(e.target.value); }}
+                        >
+                          <option value="name_asc">ชื่อ A–Z</option>
+                          <option value="name_desc">ชื่อ Z–A</option>
+                          <option value="date_desc">ล่าสุด</option>
+                          <option value="date_asc">เก่าสุด</option>
+                        </select>
+                        <select
+                          aria-label="กรองตามปี"
+                          className="min-w-0 sm:min-w-[74px] rounded-lg border border-slate-200 bg-slate-50/70 px-1.5 sm:px-2 h-8 text-[10px] sm:text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                          value={filterYear}
+                          onChange={e => { setPageIdx(0); setFilterYear(e.target.value); }}
+                        >
+                          <option value="">ทุกปี</option>
+                          {availableYears.map(y => <option key={y} value={y}>{Number(y) + 543}</option>)}
+                        </select>
+                        <select
+                          aria-label="กรองตามเดือน"
+                          className="min-w-0 sm:min-w-[82px] rounded-lg border border-slate-200 bg-slate-50/70 px-1.5 sm:px-2 h-8 text-[10px] sm:text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-800/20"
+                          value={filterMonth}
+                          onChange={e => { setPageIdx(0); setFilterMonth(e.target.value); }}
+                        >
+                          <option value="">ทุกเดือน</option>
+                          {MONTHS.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
           {/* แถบทางลัดโฟลเดอร์ที่ปักหมุด */}
           {pinnedItems.length > 0 && (
-            <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto thin-scroll px-3 py-1.5 border-b border-slate-100 bg-amber-50/35">
-              <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 mr-0.5">
+            <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto thin-scroll px-2.5 sm:px-3 py-1.5 border-b border-slate-100 bg-amber-50/40">
+              <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800">
                 <PinIcon filled />
-                <span>ปักหมุด:</span>
+                <span className="hidden sm:inline">ปักหมุด</span>
               </span>
               {pinnedItems.map(p => (
                 <div
                   key={p.id}
-                  className="shrink-0 inline-flex items-center rounded-lg border border-amber-200 bg-amber-50/80 hover:bg-amber-100/80 text-amber-950 overflow-hidden h-7 max-w-[200px]"
+                  className="shrink-0 inline-flex items-center rounded-lg border border-amber-200/90 bg-white hover:bg-amber-50 text-amber-950 overflow-hidden h-6 max-w-[180px] transition-colors"
                 >
                   <button
                     type="button"
@@ -2883,7 +2996,7 @@ export default function Page() {
                     onClick={() => togglePin(p)}
                     title="เลิกปักหมุดโฟลเดอร์"
                     aria-label={`เลิกปักหมุด ${p.name}`}
-                    className="px-1.5 h-full border-l border-amber-200/80 text-amber-600 hover:bg-rose-50 hover:text-rose-600 text-xs leading-none"
+                    className="px-1.5 h-full border-l border-amber-200/70 text-amber-600 hover:bg-rose-50 hover:text-rose-600 text-xs leading-none"
                   >
                     ×
                   </button>
@@ -2892,60 +3005,79 @@ export default function Page() {
             </div>
           )}
 
-          {selectMode && visibleFiles.length > 0 && (
-            <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-100 bg-slate-50/80 overflow-x-auto thin-scroll">
-              <div className="flex items-center gap-1 shrink-0">
-                <span className="text-[11px] font-medium text-slate-500 shrink-0 mr-0.5">เลือก:</span>
-                {[5, 10, 20].map(n => (
+          {/* แถบเลือกหลายไฟล์ (รูปแบบเดียวกับหน้ารายวัน: ความสูงคงที่ ปุ่มไม่ขยับ) */}
+          {(selectMode || selectedBatch.length > 0) && (
+            <div className="shrink-0 flex items-center gap-2 px-2.5 sm:px-3 h-10 border-b border-blue-100 bg-blue-50/55">
+              {selectMode ? (
+                <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto thin-scroll">
+                  <span className="text-[11px] font-medium text-slate-500 shrink-0 mr-0.5">เลือก:</span>
+                  {[5, 10, 20].map(n => (
+                    <button
+                      key={n}
+                      type="button"
+                      disabled={selectingAll || visibleFiles.length === 0}
+                      onClick={() => selectFirstN(visibleFiles, n)}
+                      className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors shrink-0"
+                    >
+                      {n}
+                    </button>
+                  ))}
                   <button
-                    key={n}
+                    type="button"
+                    disabled={selectingAll || visibleFiles.length === 0}
+                    onClick={() => selectFirstN(visibleFiles, visibleFiles.length)}
+                    className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
+                  >
+                    ทั้งหมด ({fmtNum(visibleFiles.length)})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectingAll || selectedBatch.length >= MAX_BATCH}
+                    onClick={selectAllAcrossPages}
+                    className="shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200 bg-white hover:bg-blue-100/70 text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
+                    title={`ดึงไฟล์จากทุกหน้าในโฟลเดอร์นี้ตามตัวกรองปัจจุบัน (สูงสุด ${MAX_BATCH} ไฟล์)`}
+                  >
+                    {selectingAll && (
+                      <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-blue-300 border-t-blue-900 animate-spin shrink-0" />
+                    )}
+                    <span>{selectingAll ? 'ดึง…' : `ทุกหน้า (${fmtNum(MAX_BATCH)})`}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selectedBatch.length || selectingAll}
+                    onClick={() => setSelectedBatch([])}
+                    className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-500 disabled:opacity-35 whitespace-nowrap transition-colors"
+                  >
+                    ล้าง
+                  </button>
+                </div>
+              ) : (
+                <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-blue-950 truncate tabular-nums">
+                    เลือกไว้ {fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)} ไฟล์
+                  </span>
+                  <button
                     type="button"
                     disabled={selectingAll}
-                    onClick={() => selectFirstN(visibleFiles, n)}
-                    className="w-8 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
+                    onClick={() => setSelectedBatch([])}
+                    className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-500 whitespace-nowrap transition-colors"
                   >
-                    {n}
+                    ล้าง
                   </button>
-                ))}
-                <button
-                  type="button"
-                  disabled={selectingAll}
-                  onClick={() => selectFirstN(visibleFiles, visibleFiles.length)}
-                  className="min-w-[78px] rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
-                >
-                  หน้านี้ ({visibleFiles.length})
-                </button>
-                <button
-                  type="button"
-                  disabled={selectingAll || selectedBatch.length >= MAX_BATCH}
-                  onClick={selectAllAcrossPages}
-                  className="min-w-[112px] inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
-                  title={`ดึงไฟล์จากทุกหน้าในโฟลเดอร์นี้ตามตัวกรองปัจจุบัน (สูงสุด ${MAX_BATCH} ไฟล์)`}
-                >
-                  {selectingAll && (
-                    <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-blue-300 border-t-blue-900 animate-spin shrink-0" />
-                  )}
-                  <span>{selectingAll ? 'กำลังดึง…' : `ทุกหน้า (${fmtNum(MAX_BATCH)})`}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!selectedBatch.length || selectingAll}
-                  onClick={() => setSelectedBatch([])}
-                  className="w-11 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 h-7 text-[11px] text-slate-500 disabled:opacity-35 whitespace-nowrap transition-colors"
-                >
-                  ล้าง
-                </button>
-              </div>
+                </div>
+              )}
               <button
                 type="button"
                 disabled={!selectedBatch.length || selectingAll}
                 onClick={() => {
                   setSelectMode(false);
+                  setDailySelectMode(false);
                   setTab('batch');
                 }}
-                className="min-w-[136px] shrink-0 inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 h-7 text-[11px] font-semibold disabled:opacity-40 shadow-sm whitespace-nowrap tabular-nums transition-colors"
+                className="shrink-0 w-[86px] sm:w-[116px] inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white h-7 text-[11px] font-semibold disabled:opacity-40 shadow-sm whitespace-nowrap tabular-nums transition-colors"
               >
-                เซ็นเอกสาร ({fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)})
+                <span className="sm:hidden">เซ็น ({fmtNum(selectedBatch.length)})</span>
+                <span className="hidden sm:inline">เซ็น ({fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)})</span>
               </button>
             </div>
           )}
@@ -2955,153 +3087,209 @@ export default function Page() {
               <div className="h-full w-1/3 bg-blue-800 animate-pulse rounded-full" />
             </div>
           )}
-          <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto thin-scroll p-2">
+
+          <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto thin-scroll p-2 sm:p-2.5 space-y-2.5">
             {loading && !folders.length && !files.length && (
-              <div className="p-2 space-y-1.5">
-                <div className="flex items-center justify-center gap-2 py-2 text-xs font-medium text-blue-900">
+              <div className="space-y-2">
+                <div className="flex items-center justify-center gap-2 py-1 text-xs font-medium text-blue-900">
                   <RefreshIcon spin />
                   <span>กำลังโหลดข้อมูลจาก Google Drive…</span>
                 </div>
-                <div className="space-y-1.5">
-                  {Array.from({ length: 6 }, (_, i) => (
-                    <div key={i} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-100 bg-slate-50/60 animate-pulse">
-                      <div className="w-7 h-7 rounded-lg bg-slate-200/80 shrink-0" />
-                      <div className="h-3.5 rounded-md bg-slate-200/80 flex-1" style={{ maxWidth: `${55 + (i % 3) * 14}%` }} />
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                  {Array.from({ length: 4 }, (_, i) => (
+                    <div key={i} className="h-9 rounded-xl border border-slate-100 bg-slate-50 animate-pulse" />
+                  ))}
+                </div>
+                <div className="rounded-xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
+                  {Array.from({ length: 5 }, (_, i) => (
+                    <div key={i} className="flex items-center gap-2.5 px-2.5 py-1.5 animate-pulse">
+                      <div className="w-6 h-6 rounded-lg bg-slate-200/80 shrink-0" />
+                      <div className="h-3.5 rounded-md bg-slate-200/80 flex-1" style={{ maxWidth: `${48 + (i % 3) * 16}%` }} />
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            {(visibleFolders.length > 0 || visibleFiles.length > 0) && (
-              <div className="divide-y divide-slate-100">
-                {visibleFolders.map(f => {
-                  const isPinned = pinnedItems.some(p => p.id === f.id);
-                  return (
-                    <div
-                      key={f.id}
-                      className={`w-full flex items-center gap-1 pr-2 transition-all duration-150 origin-center rounded-lg ${
-                        pressedId === f.id
-                          ? 'bg-blue-100/90 scale-[0.99]'
-                          : 'hover:bg-blue-50/70'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        className="flex-1 min-w-0 text-left px-3 py-2.5 flex items-center gap-3 active:scale-[0.995]"
-                        onClick={() => handleFolderClick(f.id)}
-                      >
-                        <FolderIcon />
-                        <span className="flex-1 text-sm font-medium text-slate-800 truncate">{f.name}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => togglePin(f)}
-                        title={isPinned ? 'เลิกปักหมุดโฟลเดอร์นี้' : 'ปักหมุดโฟลเดอร์ที่ใช้บ่อย'}
-                        aria-label={isPinned ? `เลิกปักหมุด ${f.name}` : `ปักหมุด ${f.name}`}
-                        className={`w-8 h-8 rounded-lg grid place-items-center shrink-0 transition-colors ${
-                          isPinned
-                            ? 'text-amber-600 bg-amber-50 hover:bg-amber-100 border border-amber-200/80'
-                            : 'text-slate-300 hover:text-amber-600 hover:bg-amber-50/70'
+            {/* โฟลเดอร์ย่อย: การ์ดกริดกระชับ ลดการเลื่อนยาว */}
+            {visibleFolders.length > 0 && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1.5">
+                    <span>โฟลเดอร์</span>
+                    <span className="px-1.5 py-0 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums leading-[15px]">
+                      {fmtNum(visibleFolders.length)}
+                    </span>
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-1.5">
+                  {visibleFolders.map(f => {
+                    const isPinned = pinnedItems.some(p => p.id === f.id);
+                    return (
+                      <div
+                        key={f.id}
+                        className={`group flex items-center rounded-xl border transition-all duration-150 overflow-hidden ${
+                          pressedId === f.id
+                            ? 'bg-blue-100/90 border-blue-300 scale-[0.99]'
+                            : isPinned
+                              ? 'bg-amber-50/40 border-amber-200/80 hover:border-amber-300'
+                              : 'bg-slate-50/60 border-slate-200/80 hover:bg-blue-50/60 hover:border-blue-200'
                         }`}
                       >
-                        <PinIcon filled={isPinned} />
-                      </button>
-                      <ChevronRight />
-                    </div>
-                  );
-                })}
-
-                {visibleFiles.map(f => {
-                  const uniqueRoles = [...new Set(f.roles)];
-                  const checked = selectedBatch.some(x => x.id === f.id);
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`w-full text-left px-3 py-2.5 flex items-center gap-3 transition-all duration-150 origin-center rounded-lg ${
-                        checked
-                          ? 'bg-blue-50/90 ring-1 ring-inset ring-blue-300'
-                          : pressedId === f.id
-                            ? 'bg-blue-100/90 scale-[0.99]'
-                            : 'hover:bg-blue-50/70 active:bg-blue-100/80 active:scale-[0.99]'
-                      }`}
-                      onClick={() => (selectMode ? toggleBatchFile(f) : handleFileClick(f))}
-                    >
-                      {selectMode && (
-                        <input
-                          type="checkbox"
-                          readOnly
-                          checked={checked}
-                          className="accent-blue-900 w-4 h-4 shrink-0 pointer-events-none"
-                        />
-                      )}
-                      <PdfIcon />
-                      <div className="flex-1 min-w-0">
-                        <span className="block text-sm font-medium text-slate-800 truncate" title={f.name}>{f.name}</span>
-                        <div className="flex flex-wrap gap-1 mt-0.5">
-                          {(statusFilter === 'rejected' || f.status === 'rejected') ? (
-                            <>
-                              <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                                ไม่อนุมัติ{f.rejection?.name ? ` (${f.rejection.name}${f.rejection.role ? ` · ${ROLES[f.rejection.role] || f.rejection.role}` : ''})` : ''}
-                              </span>
-                              {f.rejection?.reason && (
-                                <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 truncate max-w-[200px]" title={f.rejection.reason}>
-                                  {f.rejection.reason}
-                                </span>
-                              )}
-                            </>
-                          ) : (statusFilter === 'completed' || f.status === 'completed') ? (
-                            <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
-                              อนุมัติครบ
-                            </span>
-                          ) : (
-                            <>
-                              {(uniqueRoles as string[]).map(r => (
-                                <span key={r} className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200/70 px-1.5 py-0.5 text-[10px] font-medium text-blue-950">
-                                  {ROLES[r]}เซ็นแล้ว
-                                </span>
-                              ))}
-                              {!uniqueRoles.includes('HEAD') && (
-                                <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                                  รอหัวหน้า
-                                </span>
-                              )}
-                              {!uniqueRoles.includes('PCQI') && (
-                                <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
-                                  รอ PCQI
-                                </span>
-                              )}
-                            </>
-                          )}
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleFolderClick(f.id)}
+                          title={f.name}
+                          className="flex-1 min-w-0 text-left px-2 py-1.5 flex items-center gap-1.5 active:scale-[0.99]"
+                        >
+                          <FolderIcon />
+                          <span className="flex-1 text-xs sm:text-[13px] font-medium text-slate-800 truncate">{f.name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePin(f)}
+                          title={isPinned ? 'เลิกปักหมุดโฟลเดอร์นี้' : 'ปักหมุดโฟลเดอร์ที่ใช้บ่อย'}
+                          aria-label={isPinned ? `เลิกปักหมุด ${f.name}` : `ปักหมุด ${f.name}`}
+                          className={`w-6 h-6 mr-0.5 rounded-md grid place-items-center shrink-0 transition-colors ${
+                            isPinned
+                              ? 'text-amber-600 hover:bg-amber-100'
+                              : 'text-slate-300 hover:text-amber-600 hover:bg-amber-50'
+                          }`}
+                        >
+                          <PinIcon filled={isPinned} />
+                        </button>
                       </div>
-                      {!selectMode && <ChevronRight />}
-                    </button>
-                  );
-                })}
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* รายการไฟล์ PDF: แถวแน่น เรียบร้อย สถานะเรียงขวาในคอม */}
+            {visibleFiles.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1.5">
+                    <span>ไฟล์ PDF</span>
+                    <span className="px-1.5 py-0 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums leading-[16px]">
+                      {fmtNum(visibleFiles.length)}
+                    </span>
+                  </span>
+                  {selectMode && (
+                    <span className="text-[11px] text-blue-800 font-medium">แตะรายการเพื่อเลือก</span>
+                  )}
+                </div>
+                <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100 bg-white overflow-hidden">
+                  {visibleFiles.map(f => {
+                    const uniqueRoles = [...new Set(f.roles)];
+                    const checked = selectedBatch.some(x => x.id === f.id);
+                    const badges = (statusFilter === 'rejected' || f.status === 'rejected') ? (
+                      <>
+                        <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 whitespace-nowrap">
+                          ไม่อนุมัติ{f.rejection?.name ? ` (${f.rejection.name}${f.rejection.role ? ` · ${ROLES[f.rejection.role] || f.rejection.role}` : ''})` : ''}
+                        </span>
+                        {f.rejection?.reason && (
+                          <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 truncate max-w-[180px]" title={f.rejection.reason}>
+                            {f.rejection.reason}
+                          </span>
+                        )}
+                      </>
+                    ) : (statusFilter === 'completed' || f.status === 'completed') ? (
+                      <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 whitespace-nowrap">
+                        อนุมัติครบ
+                      </span>
+                    ) : (
+                      <>
+                        {(uniqueRoles as string[]).map(r => (
+                          <span key={r} className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200/70 px-1.5 py-0.5 text-[10px] font-medium text-blue-950 whitespace-nowrap">
+                            {ROLES[r]}เซ็นแล้ว
+                          </span>
+                        ))}
+                        {!uniqueRoles.includes('HEAD') && (
+                          <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 whitespace-nowrap">
+                            รอหัวหน้า
+                          </span>
+                        )}
+                        {!uniqueRoles.includes('PCQI') && (
+                          <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800 whitespace-nowrap">
+                            รอ PCQI
+                          </span>
+                        )}
+                      </>
+                    );
+
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`w-full text-left px-2.5 sm:px-3 py-1.5 flex items-center gap-2 transition-all duration-150 ${
+                          checked
+                            ? 'bg-blue-50/90 ring-1 ring-inset ring-blue-300'
+                            : pressedId === f.id
+                              ? 'bg-blue-100/80'
+                              : 'hover:bg-blue-50/60 active:bg-blue-100/60'
+                        }`}
+                        onClick={() => (selectMode ? toggleBatchFile(f) : handleFileClick(f))}
+                      >
+                        {selectMode && (
+                          <input
+                            type="checkbox"
+                            readOnly
+                            checked={checked}
+                            className="accent-blue-900 w-4 h-4 shrink-0 pointer-events-none"
+                          />
+                        )}
+                        <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 text-[9px] font-bold tracking-tight shrink-0">
+                          PDF
+                        </span>
+                        <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3">
+                          <span className="text-[13px] sm:text-sm font-medium text-slate-800 truncate min-w-0" title={f.name}>
+                            {f.name}
+                          </span>
+                          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 shrink-0">
+                            {!selectMode && checked && (
+                              <span className="inline-flex items-center rounded-md bg-blue-900 px-1.5 py-0.5 text-[10px] font-semibold text-white whitespace-nowrap">
+                                เลือกแล้ว
+                              </span>
+                            )}
+                            {badges}
+                          </div>
+                        </div>
+                        {!selectMode && <ChevronRight />}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
             {!loading && !visibleFolders.length && !visibleFiles.length && (
-              <div className="p-8 text-center text-sm text-slate-400">ไม่มีโฟลเดอร์หรือเอกสารในหน้านี้</div>
+              <div className="py-10 px-4 flex flex-col items-center justify-center gap-2 text-center">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 grid place-items-center">
+                  <FolderIcon />
+                </div>
+                <p className="text-sm font-medium text-slate-600">ไม่มีโฟลเดอร์หรือเอกสารในหน้านี้</p>
+              </div>
             )}
           </div>
 
           {pages.length > 0 && (
-            <div className="shrink-0 px-3 py-2 bg-slate-50/95 border-t border-slate-200/80 flex items-center justify-between gap-2 text-xs text-slate-600">
+            <div className="shrink-0 px-2.5 sm:px-3 py-1.5 bg-slate-50/90 border-t border-slate-200/80 flex items-center justify-between gap-2 text-xs text-slate-600">
               <div className="flex items-center gap-1 overflow-x-auto thin-scroll">
                 <button
-                  className={ghostBtn + ' h-8 px-2.5 text-xs shrink-0 whitespace-nowrap'}
+                  type="button"
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium h-7 px-2 text-xs shrink-0 whitespace-nowrap disabled:opacity-40 transition-colors"
                   disabled={pageIdx === 0 || loadingMore}
                   onClick={() => { setPageIdx(i => Math.max(0, i - 1)); scrollTop(); }}
                 >
-                  ‹ ก่อนหน้า
+                  <span>‹</span>
+                  <span className="hidden sm:inline ml-1">ก่อนหน้า</span>
                 </button>
                 {pageRanges.map((label, i) => (
                   <button
                     key={i}
-                    className={`rounded-xl px-2.5 h-8 text-xs font-medium border shrink-0 whitespace-nowrap tabular-nums ${
+                    type="button"
+                    className={`rounded-lg px-2 h-7 text-[11px] font-medium border shrink-0 whitespace-nowrap tabular-nums transition-colors ${
                       i === pageIdx
                         ? 'bg-blue-900 text-white border-blue-900 shadow-sm'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -3112,15 +3300,17 @@ export default function Page() {
                   </button>
                 ))}
                 <button
-                  className={ghostBtn + ' h-8 px-2.5 text-xs shrink-0 whitespace-nowrap'}
+                  type="button"
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium h-7 px-2 text-xs shrink-0 whitespace-nowrap disabled:opacity-40 transition-colors"
                   disabled={!hasNext || loadingMore}
                   onClick={() => { goNextPage(); scrollTop(); }}
                 >
-                  {loadingMore ? 'กำลังโหลด…' : 'ถัดไป ›'}
+                  <span>{loadingMore ? 'โหลด…' : 'ถัดไป'}</span>
+                  {!loadingMore && <span className="ml-1">›</span>}
                 </button>
               </div>
               <span className="text-[11px] text-slate-500 shrink-0 whitespace-nowrap tabular-nums">
-                หน้า {pageIdx + 1} · {visibleFolders.length + visibleFiles.length} รายการ
+                หน้า {pageIdx + 1} · {fmtNum(visibleFolders.length + visibleFiles.length)} รายการ
               </span>
             </div>
           )}
@@ -3157,79 +3347,6 @@ export default function Page() {
       </nav>
       </div>
 
-      {filterOpen && (
-        <div className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={() => setFilterOpen(false)}>
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 space-y-3 w-full max-w-sm" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-sm text-slate-900">ตัวกรองและการเรียงลำดับ</h2>
-              <button className="text-slate-400 hover:text-slate-700 text-lg leading-none px-1" onClick={() => setFilterOpen(false)} aria-label="ปิด">×</button>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <label className="block col-span-2 text-xs text-slate-600 space-y-1">
-                <span>เรียงลำดับ</span>
-                <select className={fieldCls + ' h-9'} value={sortBy} onChange={e => { setPageIdx(0); setSortBy(e.target.value); }}>
-                  <option value="name_asc">ชื่อ A–Z</option>
-                  <option value="name_desc">ชื่อ Z–A</option>
-                  <option value="date_desc">ล่าสุดก่อน</option>
-                  <option value="date_asc">เก่าสุดก่อน</option>
-                </select>
-              </label>
-              <label className="block text-xs text-slate-600 space-y-1">
-                <span>ปี</span>
-                <select className={fieldCls + ' h-9'} value={filterYear} onChange={e => { setPageIdx(0); setFilterYear(e.target.value); }}>
-                  <option value="">ทุกปี</option>
-                  {availableYears.map(y => <option key={y} value={y}>{Number(y) + 543}</option>)}
-                </select>
-              </label>
-              <label className="block text-xs text-slate-600 space-y-1">
-                <span>เดือน</span>
-                <select className={fieldCls + ' h-9'} value={filterMonth} onChange={e => { setPageIdx(0); setFilterMonth(e.target.value); }}>
-                  <option value="">ทุกเดือน</option>
-                  {MONTHS.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
-                </select>
-              </label>
-            </div>
-            <div className="space-y-1.5">
-              <span className="block text-xs text-slate-600">สถานะเอกสาร</span>
-              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="สถานะเอกสาร">
-                {STATUS_OPTIONS.map(opt => {
-                  const active = statusFilter === opt.id;
-                  const count = statusCounts && opt.id in statusCounts ? statusCounts[opt.id] : null;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => changeStatus(opt.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 h-8 text-xs font-medium transition-colors ${
-                        active ? opt.active : opt.idle
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                      {count !== null && (
-                        <span className={`px-1.5 rounded-md text-[10px] font-bold tabular-nums leading-[18px] ${
-                          active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'
-                        }`}>
-                          {fmtNum(count)}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="flex gap-2 justify-between pt-1">
-              <button className={ghostBtn + ' h-9'} onClick={() => { setPageIdx(0); setQuery(''); setFilterYear(''); setFilterMonth(''); setSortBy('name_asc'); changeStatus(defaultStatus); }}>
-                ล้างทั้งหมด
-              </button>
-              <button className={primaryBtn + ' h-9'} onClick={() => setFilterOpen(false)}>
-                ตกลง
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {profilePadOpen && (
         <SignatureModal

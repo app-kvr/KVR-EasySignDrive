@@ -247,7 +247,7 @@ async function start() {
 
       const sb = db();
       const [sigsRes, rejRes, driveScan] = await Promise.all([
-        sb.from('signatures').select('file_id,name,role,page,signed_at').order('signed_at', { ascending: false }),
+        sb.from('signatures').select('file_id,name,role,page,signed_at').order('signed_at', { ascending: false }).limit(5000),
         sb.from('rejections').select('id', { count: 'exact', head: true }),
         scanAllDrivePdfs().catch(err => {
           console.error('pending scan error:', err?.message || err);
@@ -259,11 +259,18 @@ async function start() {
       if (rejRes.error) throw rejRes.error;
       const rejectedCount = rejRes.count || 0;
       const pendingPdfIds = driveScan.pendingIds;
+      const driveFileById = new Map((driveScan.files || []).map(f => [f.id, f]));
 
       const byFile = new Map<string, { roles: Set<string>; lastAt: string; lastBy: string }>();
       let mySignedCount = 0;
+      const mySignedFileIds = new Set<string>();
+      const signedEventKeys = new Set<string>();
       for (const s of sigs) {
-        if (s.name === auth.name) mySignedCount++;
+        if (s.name === auth.name) {
+          mySignedCount++;
+          mySignedFileIds.add(s.file_id);
+        }
+        signedEventKeys.add(`${s.file_id}:${s.role}`);
         if (!byFile.has(s.file_id)) {
           byFile.set(s.file_id, { roles: new Set(), lastAt: s.signed_at, lastBy: s.name });
         }
@@ -297,14 +304,11 @@ async function start() {
       const waitingHead = unsignedCount + waitingHeadPartial;
       const waitingPcqi = unsignedCount + waitingPcqiPartial;
 
-      pendingItems.sort((a, b) => {
-        const aMine = a.waitingFor === auth.role ? 0 : 1;
-        const bMine = b.waitingFor === auth.role ? 0 : 1;
-        if (aMine !== bMine) return aMine - bMine;
-        return new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime();
-      });
+      const myPendingItems = pendingItems
+        .filter(item => item.waitingFor === auth.role)
+        .sort((a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime());
 
-      const topPending = pendingItems.slice(0, 20);
+      const topPending = myPendingItems.slice(0, 20);
       const pendingFiles = (
         await Promise.all(
           topPending.map(async item => {
@@ -318,13 +322,138 @@ async function start() {
         )
       ).filter(Boolean);
 
-      const recent = sigs.slice(0, 6).map((s: any) => ({
-        file_id: s.file_id,
-        name: s.name,
-        role: s.role,
-        page: s.page,
-        signed_at: s.signed_at,
-      }));
+      // รวมประวัติการเซ็นล่าสุดเฉพาะของผู้ใช้ปัจจุบัน โดยจัดกลุ่มตามไฟล์เพื่อไม่ให้ซ้ำหน้ากัน
+      const recentMap = new Map<string, {
+        file_id: string;
+        file_name: string;
+        folder_path: string;
+        doc_date: string;
+        doc_status: string;
+        name: string;
+        role: string;
+        page: number;
+        pages: number[];
+        signed_at: string;
+      }>();
+      for (const s of sigs) {
+        if (s.name !== auth.name) continue;
+        const key = s.file_id;
+        const existing = recentMap.get(key);
+        if (existing) {
+          if (Number.isFinite(Number(s.page)) && !existing.pages.includes(Number(s.page))) {
+            existing.pages.push(Number(s.page));
+          }
+          continue;
+        }
+        if (recentMap.size >= 15) continue;
+        const df = driveFileById.get(s.file_id);
+        const fileRoles = byFile.get(s.file_id)?.roles;
+        const docStatus = df?.bucket === 'rejected'
+          ? 'rejected'
+          : (df?.bucket === 'completed' || (fileRoles?.has('HEAD') && fileRoles?.has('PCQI')))
+            ? 'completed'
+            : 'pending';
+        recentMap.set(key, {
+          file_id: s.file_id,
+          file_name: df?.name || '',
+          folder_path: df?.folderPath || '',
+          doc_date: df?.date || toBangkokDate(s.signed_at),
+          doc_status: docStatus,
+          name: s.name,
+          role: s.role,
+          page: Number(s.page) || 1,
+          pages: [Number(s.page) || 1],
+          signed_at: s.signed_at,
+        });
+      }
+      const recent = await Promise.all(
+        [...recentMap.values()].map(async r => {
+          let fileName = r.file_name;
+          if (!fileName) {
+            try {
+              const meta = await getMeta(r.file_id);
+              fileName = meta?.name || '';
+            } catch {}
+          }
+          return {
+            ...r,
+            file_name: fileName || 'เอกสาร PDF',
+            pages: [...r.pages].sort((a, b) => a - b),
+          };
+        })
+      );
+
+      const myPartialPending = auth.role === 'HEAD' ? waitingHeadPartial : waitingPcqiPartial;
+
+      const nowMs = Date.now();
+      const curBkk = toBangkokDate(new Date(nowMs).toISOString());
+      const curYearNum = Number(curBkk.slice(0, 4)) || new Date().getFullYear();
+      const curMonthNum = Number(curBkk.slice(5, 7)) || (new Date().getMonth() + 1);
+
+      const weeklyActivity: Array<{ date: string; head: number; pcqi: number; total: number }> = [];
+      const weeklyBuckets = new Map<string, { headFiles: Set<string>; pcqiFiles: Set<string>; anyFiles: Set<string> }>();
+      for (let offset = 6; offset >= 0; offset--) {
+        const dStr = toBangkokDate(new Date(nowMs - offset * 86_400_000).toISOString());
+        if (dStr && !weeklyBuckets.has(dStr)) {
+          weeklyBuckets.set(dStr, { headFiles: new Set(), pcqiFiles: new Set(), anyFiles: new Set() });
+          weeklyActivity.push({ date: dStr, head: 0, pcqi: 0, total: 0 });
+        }
+      }
+
+      const monthlyActivity: Array<{ date: string; head: number; pcqi: number; total: number }> = [];
+      const monthBuckets = new Map<string, { headFiles: Set<string>; pcqiFiles: Set<string>; anyFiles: Set<string> }>();
+      for (let offset = 5; offset >= 0; offset--) {
+        const dt = new Date(Date.UTC(curYearNum, curMonthNum - 1 - offset, 15));
+        const ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+        if (!monthBuckets.has(ym)) {
+          monthBuckets.set(ym, { headFiles: new Set(), pcqiFiles: new Set(), anyFiles: new Set() });
+          monthlyActivity.push({ date: ym, head: 0, pcqi: 0, total: 0 });
+        }
+      }
+
+      const yearlyActivity: Array<{ date: string; head: number; pcqi: number; total: number }> = [];
+      const yearBuckets = new Map<string, { headFiles: Set<string>; pcqiFiles: Set<string>; anyFiles: Set<string> }>();
+      for (let offset = 4; offset >= 0; offset--) {
+        const yr = String(curYearNum - offset);
+        if (!yearBuckets.has(yr)) {
+          yearBuckets.set(yr, { headFiles: new Set(), pcqiFiles: new Set(), anyFiles: new Set() });
+          yearlyActivity.push({ date: yr, head: 0, pcqi: 0, total: 0 });
+        }
+      }
+
+      for (const s of sigs) {
+        const dStr = toBangkokDate(s.signed_at);
+        if (!dStr) continue;
+        const targets = [
+          weeklyBuckets.get(dStr),
+          monthBuckets.get(dStr.slice(0, 7)),
+          yearBuckets.get(dStr.slice(0, 4)),
+        ];
+        for (const b of targets) {
+          if (!b) continue;
+          b.anyFiles.add(s.file_id);
+          if (s.role === 'HEAD') b.headFiles.add(s.file_id);
+          else if (s.role === 'PCQI') b.pcqiFiles.add(s.file_id);
+        }
+      }
+      for (const row of weeklyActivity) {
+        const b = weeklyBuckets.get(row.date)!;
+        row.head = b.headFiles.size;
+        row.pcqi = b.pcqiFiles.size;
+        row.total = b.anyFiles.size;
+      }
+      for (const row of monthlyActivity) {
+        const b = monthBuckets.get(row.date)!;
+        row.head = b.headFiles.size;
+        row.pcqi = b.pcqiFiles.size;
+        row.total = b.anyFiles.size;
+      }
+      for (const row of yearlyActivity) {
+        const b = yearBuckets.get(row.date)!;
+        row.head = b.headFiles.size;
+        row.pcqi = b.pcqiFiles.size;
+        row.total = b.anyFiles.size;
+      }
 
       return res.json({
         waitingHead,
@@ -333,12 +462,18 @@ async function start() {
         waitingPcqiPartial,
         unsignedCount,
         partialPending: waitingHeadPartial + waitingPcqiPartial,
+        myPartialPending,
         completed,
         rejectedCount,
         totalSignatures: sigs.length,
         mySignedCount,
+        mySignedDocs: mySignedFileIds.size,
+        totalSignedEvents: signedEventKeys.size,
         pendingFiles,
         recent,
+        weeklyActivity,
+        monthlyActivity,
+        yearlyActivity,
       });
     } catch (e) {
       return sendErr(res, e, 'โหลดข้อมูลสรุปไม่สำเร็จ');

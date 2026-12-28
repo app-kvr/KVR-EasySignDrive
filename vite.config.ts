@@ -9,6 +9,7 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, '.'),
     },
+    dedupe: ['react', 'react-dom'],
   },
   server: {
     host: '0.0.0.0',
@@ -21,6 +22,15 @@ export default defineConfig({
     target: 'es2022',
   },
   optimizeDeps: {
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'react/jsx-runtime',
+      'react/jsx-dev-runtime',
+      'pdfjs-dist',
+      'pdf-lib',
+    ],
     esbuildOptions: {
       target: 'es2022',
     },
