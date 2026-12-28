@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import SignatureModal from './SignatureModal';
 
 const Signer = lazy(() => import('./Signer'));
@@ -39,7 +39,7 @@ const dangerBtn = 'inline-flex items-center justify-center gap-1.5 rounded-xl bg
 const fieldCls = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 h-10 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/25 focus:border-blue-800';
 
 const FolderIcon = () => (
-  <svg className="w-5 h-5 shrink-0 text-amber-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+  <svg className="w-4 h-4 shrink-0 text-amber-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d="M2.25 6.75A2.25 2.25 0 0 1 4.5 4.5h4.379a2.25 2.25 0 0 1 1.59.659l1.06 1.06a.75.75 0 0 0 .531.22H19.5a2.25 2.25 0 0 1 2.25 2.25v9A2.25 2.25 0 0 1 19.5 19.94h-15a2.25 2.25 0 0 1-2.25-2.25v-10.94Z" />
   </svg>
 );
@@ -53,6 +53,146 @@ const PdfIcon = () => (
 const ChevronRight = () => (
   <svg className="w-4 h-4 shrink-0 text-slate-300" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
     <path fillRule="evenodd" d="M7.22 4.22a.75.75 0 0 1 1.06 0l5.25 5.25a.75.75 0 0 1 0 1.06l-5.25 5.25a.75.75 0 0 1-1.06-1.06L11.94 10 7.22 5.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+  </svg>
+);
+
+const FileStatusChips = ({
+  isRejected,
+  isCompleted,
+  hasHead,
+  hasPcqi,
+  userRole,
+}: {
+  isRejected: boolean;
+  isCompleted: boolean;
+  hasHead: boolean;
+  hasPcqi: boolean;
+  userRole?: string;
+}) => {
+  const CheckIco = () => (
+    <svg className="w-2.5 h-2.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" />
+    </svg>
+  );
+  const ClockIco = () => (
+    <svg className="w-2.5 h-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 7.5v4.5l3 1.8" />
+    </svg>
+  );
+  const CrossIco = () => (
+    <svg className="w-2.5 h-2.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" />
+    </svg>
+  );
+
+  if (isRejected) {
+    return (
+      <span
+        title="ไม่อนุมัติ"
+        className="inline-flex items-center gap-1 rounded-md border border-rose-200/85 bg-rose-50 text-rose-700 px-1.5 h-[18px] text-[9px] sm:text-[9.5px] font-semibold whitespace-nowrap"
+      >
+        <CrossIco />
+        <span>ไม่อนุมัติ</span>
+      </span>
+    );
+  }
+
+  if (isCompleted) {
+    return (
+      <span
+        title="อนุมัติครบทั้ง 2 ฝ่ายแล้ว"
+        className="inline-flex items-center gap-1 rounded-md border border-emerald-200/85 bg-emerald-50 text-emerald-700 px-1.5 h-[18px] text-[9px] sm:text-[9.5px] font-semibold whitespace-nowrap"
+      >
+        <CheckIco />
+        <span>อนุมัติครบ</span>
+      </span>
+    );
+  }
+
+  const headMine = !hasHead && userRole === 'HEAD';
+  const pcqiMine = !hasPcqi && userRole === 'PCQI';
+
+  return (
+    <span className="inline-flex items-center gap-1 shrink-0">
+      <span
+        title={hasHead ? 'หัวหน้าแผนกเซ็นแล้ว' : 'รอหัวหน้าแผนกเซ็น'}
+        className={`inline-flex items-center gap-0.5 rounded-[5px] border px-1 sm:px-1.5 h-[18px] text-[9px] sm:text-[9.5px] whitespace-nowrap transition-colors ${
+          hasHead
+            ? 'bg-emerald-50 border-emerald-200/85 text-emerald-700 font-medium'
+            : headMine
+              ? 'bg-amber-100/90 border-amber-300 text-amber-900 font-semibold'
+              : 'bg-amber-50/90 border-amber-200/80 text-amber-800 font-medium'
+        }`}
+      >
+        {hasHead ? <CheckIco /> : <ClockIco />}
+        <span>หัวหน้า</span>
+      </span>
+      <span
+        title={hasPcqi ? 'PCQI เซ็นแล้ว' : 'รอ PCQI เซ็น'}
+        className={`inline-flex items-center gap-0.5 rounded-[5px] border px-1 sm:px-1.5 h-[18px] text-[9px] sm:text-[9.5px] whitespace-nowrap transition-colors ${
+          hasPcqi
+            ? 'bg-emerald-50 border-emerald-200/85 text-emerald-700 font-medium'
+            : pcqiMine
+              ? 'bg-sky-100/90 border-sky-300 text-sky-900 font-semibold'
+              : 'bg-sky-50/90 border-sky-200/80 text-sky-800 font-medium'
+        }`}
+      >
+        {hasPcqi ? <CheckIco /> : <ClockIco />}
+        <span>PCQI</span>
+      </span>
+    </span>
+  );
+};
+
+const SelectBox = ({ checked = false, indeterminate = false, className = '' }: { checked?: boolean; indeterminate?: boolean; className?: string }) => (
+  <span
+    className={`w-[18px] h-[18px] rounded-[5px] border-[1.75px] grid place-items-center shrink-0 transition-all ${
+      checked
+        ? 'bg-blue-900 border-blue-900 text-white shadow-xs'
+        : indeterminate
+          ? 'bg-blue-100 border-blue-900 text-blue-900'
+          : 'bg-white border-slate-400 shadow-2xs group-hover:border-blue-700 group-hover:bg-blue-50/70'
+    } ${className}`}
+    aria-hidden="true"
+  >
+    {checked ? (
+      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 13l4 4L19 7" />
+      </svg>
+    ) : indeterminate ? (
+      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round">
+        <path d="M6 12h12" />
+      </svg>
+    ) : null}
+  </span>
+);
+
+const CheckSquareSolidIcon = ({ className = 'w-3.5 h-3.5' }: { className?: string }) => (
+  <svg className={`${className} shrink-0`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+    <path fillRule="evenodd" d="M4.5 2A2.5 2.5 0 0 0 2 4.5v11A2.5 2.5 0 0 0 4.5 18h11a2.5 2.5 0 0 0 2.5-2.5v-11A2.5 2.5 0 0 0 15.5 2h-11Zm10.28 5.22a.75.75 0 0 0-1.06 0L8.75 12.19 6.28 9.72a.75.75 0 0 0-1.06 1.06l3 3a.75.75 0 0 0 1.06 0l5.5-5.5a.75.75 0 0 0 0-1.06Z" clipRule="evenodd" />
+  </svg>
+);
+
+const LockIcon = ({ className = 'w-3.5 h-3.5' }: { className?: string }) => (
+  <svg className={`${className} shrink-0`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+    <path fillRule="evenodd" d="M10 1a4.5 4.5 0 0 0-4.5 4.5V9H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-.5V5.5A4.5 4.5 0 0 0 10 1Zm3 8V5.5a3 3 0 1 0-6 0V9h6Z" clipRule="evenodd" />
+  </svg>
+);
+
+const EyeOffIcon = ({ className = 'w-3.5 h-3.5' }: { className?: string }) => (
+  <svg className={`${className} shrink-0`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+    <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+    <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+    <path d="m2 2 20 20" />
+  </svg>
+);
+
+const EyeIcon = ({ className = 'w-3.5 h-3.5' }: { className?: string }) => (
+  <svg className={`${className} shrink-0`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+    <circle cx="12" cy="12" r="3" />
   </svg>
 );
 
@@ -121,6 +261,20 @@ function todayBangkok() {
   return y && m && d ? `${y}-${m}-${d}` : '';
 }
 
+function formatRecentTime(iso?: string) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '-';
+  const bkkParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(d);
+  const dateStr = `${bkkParts.find(p => p.type === 'year')?.value}-${bkkParts.find(p => p.type === 'month')?.value}-${bkkParts.find(p => p.type === 'day')?.value}`;
+  const timeStr = d.toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
+  if (dateStr === todayBangkok()) return `วันนี้ ${timeStr}`;
+  const dayMonth = d.toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short' });
+  return `${dayMonth} ${timeStr}`;
+}
+
 const PinIcon = ({ filled }) => (
   <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" aria-hidden="true">
     <path strokeLinecap="round" strokeLinejoin="round" d="M12 17v5M9 3h6l1 7 3 3v2H5v-2l3-3 1-7Z" />
@@ -139,16 +293,30 @@ function loadLocalPins(username?: string) {
   }
 }
 
-function parseUserSigList(raw) {
-  if (!raw) return [];
+function parseUserSigList(raw): [string, string, string] {
+  const empty: [string, string, string] = ['', '', ''];
+  if (!raw) return empty;
   const s = String(raw);
   if (s.startsWith('[')) {
     try {
       const arr = JSON.parse(s);
-      return Array.isArray(arr) ? arr.filter(x => typeof x === 'string' && x.startsWith('data:image/')).slice(0, 3) : [];
-    } catch { return []; }
+      if (Array.isArray(arr)) {
+        return [0, 1, 2].map(i => (typeof arr[i] === 'string' && arr[i].startsWith('data:image/') ? arr[i] : '')) as [string, string, string];
+      }
+    } catch { return empty; }
   }
-  return s.startsWith('data:image/') ? [s] : [];
+  return s.startsWith('data:image/') ? [s, '', ''] : empty;
+}
+
+function countUserSigs(list: string[]): number {
+  return list.filter(Boolean).length;
+}
+
+function getPrimarySigIdx(u: any, list: string[]): number {
+  const idx = Number(u?.sig_opts?.primarySigIdx);
+  if (Number.isInteger(idx) && idx >= 0 && idx < 3 && list[idx]) return idx;
+  const first = list.findIndex(Boolean);
+  return first >= 0 ? first : 0;
 }
 
 export default function Page() {
@@ -156,8 +324,6 @@ export default function Page() {
   const [tab, setTab] = useState('home'); // 'home' | 'docs' | 'profile'
   const [dash, setDash] = useState(null);
   const [dashLoading, setDashLoading] = useState(false);
-  const [chartPeriod, setChartPeriod] = useState<'day' | 'month' | 'year'>('day');
-  const [chartActiveIdx, setChartActiveIdx] = useState(null);
   const [flowInfoOpen, setFlowInfoOpen] = useState(false);
   const [dailyData, setDailyData] = useState({ dates: [], selectedDate: '', items: [] });
   const [dailyDate, setDailyDate] = useState('');
@@ -187,6 +353,7 @@ export default function Page() {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedBatch, setSelectedBatch] = useState([]);
   const [selectingAll, setSelectingAll] = useState(false);
+  const [pullingPending, setPullingPending] = useState(false);
   const [focusFileId, setFocusFileId] = useState(null);
   const [pressedId, setPressedId] = useState(null);
   const [statusFilter, setStatusFilter] = useState(() => {
@@ -206,8 +373,56 @@ export default function Page() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
   const [profilePadOpen, setProfilePadOpen] = useState(false);
+  const [profilePadSlot, setProfilePadSlot] = useState<number | null>(null);
   const [deleteProfileSigIdx, setDeleteProfileSigIdx] = useState(null);
   const [pinnedItems, setPinnedItems] = useState([]);
+  const pinScrollRef = useRef<HTMLDivElement | null>(null);
+  const [pinManage, setPinManage] = useState(false);
+  const [pinQuery, setPinQuery] = useState('');
+  const [pinClearConfirm, setPinClearConfirm] = useState(false);
+  const [pinEditMode, setPinEditMode] = useState(false);
+  const [pinSelectedIds, setPinSelectedIds] = useState<string[]>([]);
+  const [pinBatchConfirm, setPinBatchConfirm] = useState(false);
+  const [unpinTarget, setUnpinTarget] = useState(null);
+  const [lockedFolder, setLockedFolder] = useState<{ id: string; name: string; path: string } | null>(null);
+  const [hiddenFolders, setHiddenFolders] = useState<Array<{ id: string; name: string; path: string }>>([]);
+  const [folderPrefsSaving, setFolderPrefsSaving] = useState(false);
+  const [folderPrefsMsg, setFolderPrefsMsg] = useState('');
+  const [folderSectionOpen, setFolderSectionOpen] = useState(false);
+  const [adminToken, setAdminToken] = useState('');
+  const [adminConfigured, setAdminConfigured] = useState(true);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [adminPasscodeInput, setAdminPasscodeInput] = useState('');
+  const [adminPasscodeConfirm, setAdminPasscodeConfirm] = useState('');
+  const [adminModalError, setAdminModalError] = useState('');
+  const [adminBusy, setAdminBusy] = useState(false);
+  const adminAfterVerifyRef = useRef<((token: string) => void) | null>(null);
+  const prefsSigRef = useRef('');
+  const prefsLockIdRef = useRef('');
+  const [prefsVersion, setPrefsVersion] = useState(0);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
+  const [folderPickerBreadcrumbs, setFolderPickerBreadcrumbs] = useState<Array<{ id: string; name: string }>>([]);
+  const [folderPickerFolders, setFolderPickerFolders] = useState<Array<{ id: string; name: string }>>([]);
+  const [folderPickerLoading, setFolderPickerLoading] = useState(false);
+  const [folderPickerQuery, setFolderPickerQuery] = useState('');
+  const [folderPickerError, setFolderPickerError] = useState('');
+  const [folderPickerClearConfirm, setFolderPickerClearConfirm] = useState(false);
+  const openPinManager = () => {
+    setPinQuery('');
+    setPinClearConfirm(false);
+    setPinEditMode(false);
+    setPinSelectedIds([]);
+    setPinBatchConfirm(false);
+    setPinManage(true);
+  };
+  const closePinManager = () => {
+    setPinManage(false);
+    setPinQuery('');
+    setPinClearConfirm(false);
+    setPinEditMode(false);
+    setPinSelectedIds([]);
+    setPinBatchConfirm(false);
+  };
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const cacheRef = useRef(new Map());
   const reqIdRef = useRef(0);
@@ -218,16 +433,31 @@ export default function Page() {
   };
 
   useEffect(() => {
+    const el = pinScrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [tab, pinnedItems.length, user?.username]);
+
+  useEffect(() => {
     const u = sessionStorage.getItem('user');
     if (u) {
       const parsed = JSON.parse(u);
       setUser(parsed);
       try {
         const list = parseUserSigList(parsed?.sig_image);
-        if (list.length) {
+        if (countUserSigs(list) > 0) {
+          const pIdx = getPrimarySigIdx(parsed, list);
+          const primaryUrl = list[pIdx] || list.find(Boolean) || '';
           localStorage.setItem(userKey('sigList', parsed.username), JSON.stringify(list));
-          localStorage.setItem(userKey('sig', parsed.username), list[0]);
-          sessionStorage.setItem(userKey('sig', parsed.username), list[0]);
+          localStorage.setItem(userKey('sig', parsed.username), primaryUrl);
+          sessionStorage.setItem(userKey('sig', parsed.username), primaryUrl);
         } else {
           localStorage.removeItem(userKey('sigList', parsed.username));
           localStorage.removeItem(userKey('sig', parsed.username));
@@ -266,6 +496,48 @@ export default function Page() {
     setDailyStatusFilter(roleDefault);
   }, [user?.username, user?.role]);
 
+  const applyGlobalFolderPrefs = (rawLock: any, rawHidden: any) => {
+    const cleanLock = rawLock && rawLock.id && rawLock.name
+      ? { id: String(rawLock.id), name: String(rawLock.name), path: String(rawLock.path || rawLock.name) }
+      : null;
+    const cleanHidden = (Array.isArray(rawHidden) ? rawHidden : [])
+      .filter((it: any) => it && it.id && it.name)
+      .map((it: any) => ({ id: String(it.id), name: String(it.name), path: String(it.path || it.name) }))
+      .slice(0, 50);
+    const sig = JSON.stringify({ cleanLock, cleanHidden });
+    const nextLockId = cleanLock?.id || '';
+    if (prefsSigRef.current && prefsSigRef.current !== sig) {
+      cacheRef.current.clear();
+      setDailyData({ dates: [], selectedDate: '', items: [] });
+      if (prefsLockIdRef.current !== nextLockId) {
+        setBreadcrumbs([]);
+        setPages([]);
+        setPageIdx(0);
+        setFolderId(nextLockId);
+      } else {
+        setPrefsVersion(v => v + 1);
+      }
+    }
+    prefsSigRef.current = sig;
+    prefsLockIdRef.current = nextLockId;
+    setLockedFolder(cleanLock);
+    setHiddenFolders(cleanHidden);
+  };
+
+  const refreshFolderPrefs = async (u = user) => {
+    if (!u) return;
+    try {
+      const r = await fetch('/api/folder-prefs', {
+        headers: { 'x-username': u.username, 'x-passcode': u.password }
+      });
+      if (r.status === 401) { logout(); return; }
+      if (!r.ok) return;
+      const d = await r.json().catch(() => ({}));
+      applyGlobalFolderPrefs(d.lockedFolder, d.hiddenFolders);
+      if (typeof d.adminConfigured === 'boolean') setAdminConfigured(d.adminConfigured);
+    } catch {}
+  };
+
   useEffect(() => {
     if (!user) return;
     const fromDb = user?.sig_opts?.pinnedItems;
@@ -276,7 +548,249 @@ export default function Page() {
     } else {
       setPinnedItems(loadLocalPins(user.username));
     }
+    if (user?.folderPrefs) {
+      applyGlobalFolderPrefs(user.folderPrefs.lockedFolder, user.folderPrefs.hiddenFolders);
+    }
+    if (typeof user?.adminConfigured === 'boolean') {
+      setAdminConfigured(user.adminConfigured);
+    }
+    refreshFolderPrefs(user);
   }, [user?.username]);
+
+  const normFolderPath = (p?: string | null) =>
+    String(p || '')
+      .split('/')
+      .map(s => s.trim())
+      .filter(Boolean)
+      .join(' / ');
+
+  const isPathHiddenByRules = (folderIdToCheck: string, pathToCheck: string) =>
+    hiddenFolders.some(h => {
+      if (h.id === folderIdToCheck) return true;
+      const hp = normFolderPath(h.path);
+      const tp = normFolderPath(pathToCheck);
+      return !!(hp && tp && (tp === hp || tp.startsWith(`${hp} / `)));
+    });
+
+  const visiblePinnedItems = useMemo(
+    () =>
+      pinnedItems.filter(p => {
+        const fullPath = normFolderPath([p.path, p.name].filter(Boolean).join('/'));
+        return !isPathHiddenByRules(p.id, fullPath);
+      }),
+    [pinnedItems, hiddenFolders]
+  );
+
+  const openAdminModal = (onVerified?: (token: string) => void, initialError = '') => {
+    adminAfterVerifyRef.current = onVerified || null;
+    setAdminPasscodeInput('');
+    setAdminPasscodeConfirm('');
+    setAdminModalError(initialError);
+    setAdminModalOpen(true);
+    refreshFolderPrefs();
+  };
+
+  const closeAdminModal = () => {
+    setAdminModalOpen(false);
+    setAdminPasscodeInput('');
+    setAdminPasscodeConfirm('');
+    setAdminModalError('');
+    adminAfterVerifyRef.current = null;
+  };
+
+  const requireAdminThen = (action: (token: string) => void) => {
+    if (adminToken) {
+      action(adminToken);
+      return;
+    }
+    openAdminModal(action);
+  };
+
+  const lockAdminSession = () => {
+    setAdminToken('');
+    setFolderSectionOpen(false);
+    setFolderPickerOpen(false);
+    setFolderPickerClearConfirm(false);
+    setFolderPrefsMsg('ล็อกสิทธิ์แอดมินแล้ว');
+    setTimeout(() => setFolderPrefsMsg(''), 2200);
+  };
+
+  const submitAdminPasscode = async (e: any) => {
+    e.preventDefault();
+    if (!user || adminBusy) return;
+    const passcode = adminPasscodeInput.trim();
+    if (!adminConfigured) {
+      if (passcode.length < 4 || passcode.length > 64) {
+        setAdminModalError('รหัสผ่านต้องมีความยาว 4–64 ตัวอักษร');
+        return;
+      }
+      if (passcode !== adminPasscodeConfirm.trim()) {
+        setAdminModalError('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
+        return;
+      }
+    } else if (!passcode) {
+      setAdminModalError('กรุณากรอกรหัสผ่าน');
+      return;
+    }
+    setAdminBusy(true);
+    setAdminModalError('');
+    try {
+      const endpoint = adminConfigured ? '/api/admin/verify' : '/api/admin/setup';
+      const r = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'x-username': user.username,
+          'x-passcode': user.password,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ passcode })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401 && d.error === 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง') {
+        logout();
+        return;
+      }
+      if (!r.ok) {
+        if (d.needsSetup) setAdminConfigured(false);
+        if (r.status === 409) setAdminConfigured(true);
+        setAdminModalError(d.error || 'รหัสผ่านไม่ถูกต้อง');
+        return;
+      }
+      const token = String(d.adminToken || '');
+      if (!token) {
+        setAdminModalError('ยืนยันรหัสผ่านไม่สำเร็จ');
+        return;
+      }
+      setAdminToken(token);
+      setAdminConfigured(true);
+      setAdminModalOpen(false);
+      setAdminPasscodeInput('');
+      setAdminPasscodeConfirm('');
+      setAdminModalError('');
+      const cb = adminAfterVerifyRef.current;
+      adminAfterVerifyRef.current = null;
+      if (cb) cb(token);
+    } catch {
+      setAdminModalError('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const persistFolderPrefs = async (
+    nextLocked: { id: string; name: string; path: string } | null,
+    nextHidden: Array<{ id: string; name: string; path: string }>,
+    feedbackText?: string,
+    overrideToken?: string
+  ) => {
+    const token = overrideToken || adminToken;
+    if (!user || folderPrefsSaving) return;
+    if (!token) {
+      openAdminModal(t => persistFolderPrefs(nextLocked, nextHidden, feedbackText, t));
+      return;
+    }
+    const cleanedHidden = nextHidden
+      .filter(h => !nextLocked || (h.id !== nextLocked.id && normFolderPath(h.path) !== normFolderPath(nextLocked.path)))
+      .slice(0, 50);
+    setFolderPrefsSaving(true);
+    setFolderPrefsMsg('');
+    try {
+      const r = await fetch('/api/admin/folder-prefs', {
+        method: 'PUT',
+        headers: {
+          'x-username': user.username,
+          'x-passcode': user.password,
+          'x-admin-token': token,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ lockedFolder: nextLocked, hiddenFolders: cleanedHidden })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401) {
+        logout();
+        return;
+      }
+      if (r.status === 403 || d.adminAuthRequired) {
+        setAdminToken('');
+        setFolderPickerOpen(false);
+        openAdminModal(t => persistFolderPrefs(nextLocked, nextHidden, feedbackText, t), d.error || 'สิทธิ์แอดมินหมดอายุ กรุณาใส่รหัสผ่านแอดมินใหม่');
+        return;
+      }
+      if (!r.ok) {
+        setFolderPrefsMsg(d.error || 'บันทึกการตั้งค่าโฟลเดอร์ไม่สำเร็จ');
+        return;
+      }
+      const savedLock = d?.lockedFolder || null;
+      const savedHidden = Array.isArray(d?.hiddenFolders) ? d.hiddenFolders : cleanedHidden;
+      applyGlobalFolderPrefs(savedLock, savedHidden);
+      cacheRef.current.clear();
+      setFolderId(savedLock?.id || '');
+      setBreadcrumbs([]);
+      setPages([]);
+      setPageIdx(0);
+      setDailyData({ dates: [], selectedDate: '', items: [] });
+      if (feedbackText) {
+        setFolderPrefsMsg(feedbackText);
+        setTimeout(() => setFolderPrefsMsg(''), 2500);
+      }
+    } catch {
+      setFolderPrefsMsg('บันทึกการตั้งค่าโฟลเดอร์ไม่สำเร็จ');
+    } finally {
+      setFolderPrefsSaving(false);
+    }
+  };
+
+  const loadFolderPicker = async (targetFolderId = '', overrideToken?: string) => {
+    const token = overrideToken || adminToken;
+    if (!user || !token) return;
+    setFolderPickerLoading(true);
+    setFolderPickerError('');
+    setFolderPickerQuery('');
+    try {
+      const qs = new URLSearchParams({ includeHidden: '1', pageSize: '100', status: 'all', sort: 'name_asc' });
+      if (targetFolderId) qs.set('folderId', targetFolderId);
+      const r = await fetch(`/api/files?${qs.toString()}`, {
+        headers: {
+          'x-username': user.username,
+          'x-passcode': user.password,
+          'x-admin-token': token
+        }
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401) {
+        logout();
+        return;
+      }
+      if (r.status === 403 || d.adminAuthRequired) {
+        setAdminToken('');
+        setFolderPickerOpen(false);
+        openAdminModal(t => {
+          setFolderPickerOpen(true);
+          setFolderPickerClearConfirm(false);
+          loadFolderPicker(targetFolderId, t);
+        }, d.error || 'สิทธิ์แอดมินหมดอายุ กรุณาใส่รหัสผ่านแอดมินใหม่');
+        return;
+      }
+      if (!r.ok) {
+        setFolderPickerError(d.error || 'โหลดรายชื่อโฟลเดอร์ไม่สำเร็จ');
+        return;
+      }
+      setFolderPickerBreadcrumbs(Array.isArray(d.breadcrumbs) ? d.breadcrumbs : []);
+      setFolderPickerFolders(Array.isArray(d.folders) ? d.folders : []);
+    } catch {
+      setFolderPickerError('โหลดรายชื่อโฟลเดอร์ไม่สำเร็จ');
+    } finally {
+      setFolderPickerLoading(false);
+    }
+  };
+
+  const openFolderPicker = () => {
+    requireAdminThen(token => {
+      setFolderPickerOpen(true);
+      setFolderPickerClearConfirm(false);
+      loadFolderPicker('', token);
+    });
+  };
 
   const persistPins = nextPins => {
     const cleaned = nextPins.slice(0, 30);
@@ -299,12 +813,16 @@ export default function Page() {
       .catch(() => {});
   };
 
+  const executeUnpin = item => {
+    persistPins(pinnedItems.filter(p => p.id !== item.id));
+    setMsg(`เลิกปักหมุดโฟลเดอร์ "${item.name}" แล้ว`);
+    setTimeout(() => setMsg(''), 1800);
+  };
+
   const togglePin = item => {
     const exists = pinnedItems.some(p => p.id === item.id);
     if (exists) {
-      persistPins(pinnedItems.filter(p => p.id !== item.id));
-      setMsg(`เลิกปักหมุดโฟลเดอร์ "${item.name}" แล้ว`);
-      setTimeout(() => setMsg(''), 1800);
+      setUnpinTarget({ id: item.id, name: item.name });
       return;
     }
     const pathText = breadcrumbs.map(b => b.name).join(' / ');
@@ -386,6 +904,17 @@ export default function Page() {
     setSelectedBatch([]);
     setFocusFileId(null);
     setPinnedItems([]);
+    setLockedFolder(null);
+    setHiddenFolders([]);
+    prefsSigRef.current = '';
+    setFolderPrefsMsg('');
+    setFolderPickerOpen(false);
+    setAdminToken('');
+    setAdminModalOpen(false);
+    setAdminPasscodeInput('');
+    setAdminPasscodeConfirm('');
+    setAdminModalError('');
+    adminAfterVerifyRef.current = null;
     setProfileMsg('');
     setFolderId('');
     setBreadcrumbs([]);
@@ -403,21 +932,31 @@ export default function Page() {
     });
   };
 
-  const persistProfileSigs = async nextList => {
-    const cleaned = nextList.slice(0, 3);
-    const serialized = cleaned.length ? JSON.stringify(cleaned) : '';
+  const persistProfileSigs = async (nextList, nextPrimaryIdx?: number) => {
+    const cleaned = [0, 1, 2].map(i => (typeof nextList[i] === 'string' && nextList[i].startsWith('data:image/') ? nextList[i] : ''));
+    const hasAny = cleaned.some(Boolean);
+    const serialized = hasAny ? JSON.stringify(cleaned) : '';
+    const resolvedPrimaryIdx = hasAny
+      ? (typeof nextPrimaryIdx === 'number' && nextPrimaryIdx >= 0 && nextPrimaryIdx < 3 && cleaned[nextPrimaryIdx]
+          ? nextPrimaryIdx
+          : getPrimarySigIdx(user, cleaned))
+      : 0;
+    const primaryUrl = cleaned[resolvedPrimaryIdx] || cleaned.find(Boolean) || '';
     try {
-      if (cleaned.length) {
+      if (hasAny) {
         localStorage.setItem(userKey('sigList', user?.username), serialized);
-        localStorage.setItem(userKey('sig', user?.username), cleaned[0]);
-        sessionStorage.setItem(userKey('sig', user?.username), cleaned[0]);
+        localStorage.setItem(userKey('sig', user?.username), primaryUrl);
+        sessionStorage.setItem(userKey('sig', user?.username), primaryUrl);
       } else {
         localStorage.removeItem(userKey('sigList', user?.username));
         localStorage.removeItem(userKey('sig', user?.username));
         sessionStorage.removeItem(userKey('sig', user?.username));
       }
     } catch {}
-    updateUser({ sig_image: serialized });
+    updateUser({
+      sig_image: serialized,
+      sig_opts: { ...(user?.sig_opts || {}), primarySigIdx: resolvedPrimaryIdx }
+    });
     try {
       const r = await fetch('/api/user/profile', {
         method: 'PATCH',
@@ -427,7 +966,7 @@ export default function Page() {
           ...(user.session ? { 'x-session': user.session } : {}),
           'content-type': 'application/json'
         },
-        body: JSON.stringify({ sigImage: serialized })
+        body: JSON.stringify({ sigImage: serialized, primarySigIdx: resolvedPrimaryIdx })
       });
       const d = await r.json().catch(() => ({}));
       if (r.status === 401) { logout(); return setMsg('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'); }
@@ -435,10 +974,11 @@ export default function Page() {
         setProfileMsg(d.error || 'บันทึกลายเซ็นไม่สำเร็จ');
         return;
       }
-      if (typeof d.sig_image === 'string') {
-        updateUser({ sig_image: d.sig_image });
-      }
-      setProfileMsg(cleaned.length ? 'บันทึกลายเซ็นแล้ว' : 'ลบลายเซ็นแล้ว');
+      const patch: Record<string, any> = {};
+      if (typeof d.sig_image === 'string') patch.sig_image = d.sig_image;
+      if (d.sig_opts && typeof d.sig_opts === 'object') patch.sig_opts = d.sig_opts;
+      if (Object.keys(patch).length) updateUser(patch);
+      setProfileMsg(hasAny ? 'บันทึกลายเซ็นแล้ว' : 'ลบลายเซ็นแล้ว');
       setTimeout(() => setProfileMsg(''), 2000);
     } catch {
       setProfileMsg('บันทึกลายเซ็นไม่สำเร็จ');
@@ -447,29 +987,77 @@ export default function Page() {
 
   const handleAddProfileSig = dataUrl => {
     const current = parseUserSigList(user?.sig_image);
-    if (current.length >= 3 && !current.includes(dataUrl)) {
-      setProfilePadOpen(false);
+    const existingIdx = current.indexOf(dataUrl);
+    const targetIdx =
+      profilePadSlot !== null && profilePadSlot >= 0 && profilePadSlot < 3 && !current[profilePadSlot]
+        ? profilePadSlot
+        : existingIdx >= 0
+          ? existingIdx
+          : current.findIndex(x => !x);
+    setProfilePadOpen(false);
+    setProfilePadSlot(null);
+    if (targetIdx < 0) {
       setProfileMsg('ลายเซ็นเต็มแล้ว (3/3) กรุณาลบของเดิมก่อน');
       setTimeout(() => setProfileMsg(''), 2500);
       return;
     }
-    setProfilePadOpen(false);
-    const nextList = [dataUrl, ...current.filter(x => x !== dataUrl)].slice(0, 3);
-    persistProfileSigs(nextList);
+    const hadNone = countUserSigs(current) === 0;
+    const nextList = [...current];
+    nextList[targetIdx] = dataUrl;
+    const nextPrimary = hadNone ? targetIdx : getPrimarySigIdx(user, nextList);
+    persistProfileSigs(nextList, nextPrimary);
   };
 
   const handleDeleteProfileSig = idx => {
     const current = parseUserSigList(user?.sig_image);
-    const nextList = current.filter((_, i) => i !== idx);
+    const curPrimary = getPrimarySigIdx(user, current);
+    const nextList = [...current];
+    nextList[idx] = '';
+    const firstValid = nextList.findIndex(Boolean);
+    const nextPrimary = firstValid < 0
+      ? 0
+      : idx === curPrimary
+        ? firstValid
+        : curPrimary;
     setDeleteProfileSigIdx(null);
-    persistProfileSigs(nextList);
+    persistProfileSigs(nextList, nextPrimary);
   };
 
-  const handleSetPrimaryProfileSig = idx => {
+  const handleSetPrimaryProfileSig = async idx => {
     const current = parseUserSigList(user?.sig_image);
-    if (idx <= 0 || !current[idx]) return;
-    const nextList = [current[idx], ...current.filter((_, i) => i !== idx)];
-    persistProfileSigs(nextList);
+    if (!current[idx] || idx === getPrimarySigIdx(user, current)) return;
+    try {
+      localStorage.setItem(userKey('sig', user?.username), current[idx]);
+      sessionStorage.setItem(userKey('sig', user?.username), current[idx]);
+    } catch {}
+    updateUser({
+      sig_opts: { ...(user?.sig_opts || {}), primarySigIdx: idx }
+    });
+    try {
+      const r = await fetch('/api/user/profile', {
+        method: 'PATCH',
+        headers: {
+          'x-username': user.username,
+          'x-passcode': user.password,
+          ...(user.session ? { 'x-session': user.session } : {}),
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ primarySigIdx: idx })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401) { logout(); return setMsg('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'); }
+      if (!r.ok) {
+        setProfileMsg(d.error || 'ตั้งเป็นลายเซ็นหลักไม่สำเร็จ');
+        return;
+      }
+      if (d.sig_opts && typeof d.sig_opts === 'object') {
+        updateUser({ sig_opts: d.sig_opts });
+      }
+      setProfileMsg(`ตั้งลายเซ็น #${idx + 1} เป็นหลักแล้ว`);
+      setTimeout(() => setProfileMsg(''), 2000);
+    } catch {
+      setProfileMsg('ตั้งเป็นลายเซ็นหลักไม่สำเร็จ');
+    }
   };
 
   const load = async (targetId = folderId, silent = false, targetSort = sortBy, targetYear = filterYear, targetMonth = filterMonth, targetStatus = statusFilter) => {
@@ -505,6 +1093,11 @@ export default function Page() {
       }
       const data = await r.json();
       if (reqId !== reqIdRef.current) return;
+      if (data.hiddenByAdmin) {
+        setMsg('โฟลเดอร์นี้ถูกแอดมินซ่อนไว้');
+        setTimeout(() => setMsg(''), 2500);
+        setFolderId(data.currentId || '');
+      }
       const firstPage = {
         folders: data.folders || [],
         files: data.files || [],
@@ -521,7 +1114,7 @@ export default function Page() {
       setBreadcrumbs(entry.breadcrumbs);
       setPages(entry.pages);
       if (!silent) setPageIdx(0);
-      setMsg('');
+      if (!data.hiddenByAdmin) setMsg('');
     } finally {
       if (reqId === reqIdRef.current) setLoading(false);
     }
@@ -608,11 +1201,12 @@ export default function Page() {
     loadDashboard();
     load(folderId, false, sortBy, filterYear, filterMonth, statusFilter);
     const t = setInterval(() => {
+      refreshFolderPrefs();
       load(folderId, true, sortBy, filterYear, filterMonth, statusFilter);
       loadDashboard(true);
     }, 60000);
     return () => clearInterval(t);
-  }, [user, folderId, sortBy, filterYear, filterMonth, statusFilter]);
+  }, [user, folderId, sortBy, filterYear, filterMonth, statusFilter, prefsVersion]);
 
   useEffect(() => {
     scrollTop();
@@ -640,16 +1234,24 @@ export default function Page() {
       sessionStorage.setItem('user', JSON.stringify(u));
       try {
         const list = parseUserSigList(u.sig_image);
-        if (list.length) {
+        if (countUserSigs(list) > 0) {
+          const pIdx = getPrimarySigIdx(u, list);
+          const primaryUrl = list[pIdx] || list.find(Boolean) || '';
           localStorage.setItem(userKey('sigList', u.username), JSON.stringify(list));
-          localStorage.setItem(userKey('sig', u.username), list[0]);
-          sessionStorage.setItem(userKey('sig', u.username), list[0]);
+          localStorage.setItem(userKey('sig', u.username), primaryUrl);
+          sessionStorage.setItem(userKey('sig', u.username), primaryUrl);
         } else {
           localStorage.removeItem(userKey('sigList', u.username));
           localStorage.removeItem(userKey('sig', u.username));
           sessionStorage.removeItem(userKey('sig', u.username));
         }
       } catch {}
+      if (d?.folderPrefs) {
+        applyGlobalFolderPrefs(d.folderPrefs.lockedFolder, d.folderPrefs.hiddenFolders);
+      }
+      if (typeof d?.adminConfigured === 'boolean') {
+        setAdminConfigured(d.adminConfigured);
+      }
       setUser(u);
       setMsg('');
     } catch {
@@ -785,6 +1387,166 @@ export default function Page() {
       setSelectingAll(false);
     }
   };
+  const pullPendingDocs = async () => {
+    if (pullingPending || !user) return { ok: false, added: 0, total: 0, message: '' };
+    setPullingPending(true);
+    const reqHeaders = {
+      'x-username': user.username,
+      'x-passcode': user.password,
+      ...(user.session ? { 'x-session': user.session } : {})
+    };
+    const roleStatus = user.role === 'HEAD' ? 'wait_head' : user.role === 'PCQI' ? 'wait_pcqi' : 'all';
+
+    const pullViaFilesApi = async (): Promise<any[]> => {
+      const queue: string[] = [''];
+      const visited = new Set<string>();
+      const found: any[] = [];
+      const seenFileIds = new Set<string>();
+      let safety = 0;
+
+      while (queue.length > 0 && found.length < MAX_BATCH && safety < 60) {
+        const curFolder = queue.shift()!;
+        const key = curFolder || '__root__';
+        if (visited.has(key)) continue;
+        visited.add(key);
+
+        let token: string | null = null;
+        do {
+          safety++;
+          if (safety > 60) break;
+          const qs = new URLSearchParams({
+            status: roleStatus,
+            sort: 'name_asc',
+            pageSize: '100'
+          });
+          if (curFolder) qs.set('folderId', curFolder);
+          if (token) qs.set('pageToken', token);
+
+          const res = await fetch(`/api/files?${qs.toString()}`, { headers: reqHeaders });
+          if (res.status === 401) {
+            throw Object.assign(new Error('กรุณาเข้าสู่ระบบใหม่'), { status: 401 });
+          }
+          if (!res.ok) {
+            const ed = await res.json().catch(() => ({}));
+            throw new Error(ed.error || `HTTP ${res.status}`);
+          }
+          const data = await res.json();
+          for (const sub of data.folders || []) {
+            if (sub?.id && !visited.has(sub.id)) queue.push(sub.id);
+          }
+          for (const f of data.files || []) {
+            if (!f?.id || seenFileIds.has(f.id)) continue;
+            if (f.status === 'completed' || f.status === 'rejected') continue;
+            const roles = Array.isArray(f.roles) ? f.roles : [];
+            if (roles.includes('HEAD') && roles.includes('PCQI')) continue;
+            if ((user.role === 'HEAD' || user.role === 'PCQI') && roles.includes(user.role)) continue;
+            seenFileIds.add(f.id);
+            found.push(f);
+            if (found.length >= MAX_BATCH) break;
+          }
+          const next = data.nextPageToken || null;
+          if (next && next === token) break;
+          token = next;
+        } while (token && found.length < MAX_BATCH);
+      }
+
+      found.sort((a, b) => {
+        const aPartial = (a.roles?.length || 0) > 0 ? 0 : 1;
+        const bPartial = (b.roles?.length || 0) > 0 ? 0 : 1;
+        if (aPartial !== bPartial) return aPartial - bPartial;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'th');
+      });
+      return found;
+    };
+
+    try {
+      let incoming: any[] | null = null;
+      let totalCount = 0;
+      let primaryErr = '';
+
+      try {
+        const r = await fetch(`/api/pending-files?limit=${MAX_BATCH}`, { headers: reqHeaders });
+        if (r.status === 401) {
+          logout();
+          setMsg('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+          return { ok: false, added: 0, total: 0, message: 'กรุณาเข้าสู่ระบบใหม่', tone: 'error' as const };
+        }
+        const ct = r.headers.get('content-type') || '';
+        const d = ct.includes('application/json') ? await r.json().catch(() => null) : null;
+        if (r.ok && d && Array.isArray(d.files)) {
+          incoming = d.files;
+          totalCount = Number(d.total) || d.files.length;
+        } else {
+          primaryErr = d?.error || `HTTP ${r.status}`;
+        }
+      } catch (err: any) {
+        primaryErr = err?.message || 'เครือข่ายขัดข้อง';
+      }
+
+      // ถ้า endpoint หลักขัดข้องหรือยังไม่อัปเดต ให้สลับไปดึงผ่าน /api/files อัตโนมัติ
+      if (incoming === null) {
+        try {
+          const fallbackFiles = await pullViaFilesApi();
+          incoming = fallbackFiles;
+          totalCount = fallbackFiles.length;
+        } catch (fbErr: any) {
+          if (fbErr?.status === 401) {
+            logout();
+            setMsg('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+            return { ok: false, added: 0, total: 0, message: 'กรุณาเข้าสู่ระบบใหม่', tone: 'error' as const };
+          }
+          const detail = primaryErr || fbErr?.message || '';
+          return {
+            ok: false,
+            added: 0,
+            total: 0,
+            message: detail ? `ดึงเอกสารรอตรวจไม่สำเร็จ (${detail})` : 'ดึงเอกสารรอตรวจไม่สำเร็จ',
+            tone: 'error' as const
+          };
+        }
+      }
+
+      if (!incoming.length) {
+        return { ok: true, added: 0, total: 0, message: 'ไม่มีเอกสารรอตรวจ', tone: 'info' as const };
+      }
+      const existing = new Set(selectedBatch.map(x => x.id));
+      const slots = Math.max(0, MAX_BATCH - selectedBatch.length);
+      if (slots === 0) {
+        return { ok: true, added: 0, total: totalCount || incoming.length, message: `คิวเต็มแล้ว (${MAX_BATCH} ไฟล์)`, tone: 'warn' as const };
+      }
+      const toAdd = incoming.filter(f => !existing.has(f.id)).slice(0, slots);
+      if (!toAdd.length) {
+        return { ok: true, added: 0, total: totalCount || incoming.length, message: 'เอกสารรอตรวจอยู่ในคิวครบแล้ว', tone: 'info' as const };
+      }
+      setSelectedBatch(prev => {
+        const seen = new Set(prev.map(x => x.id));
+        const rem = Math.max(0, MAX_BATCH - prev.length);
+        const add = toAdd.filter(f => !seen.has(f.id)).slice(0, rem);
+        return add.length ? [...prev, ...add] : prev;
+      });
+      if (!selectedBatch.length && toAdd[0]?.id) {
+        setFocusFileId(toAdd[0].id);
+      }
+      return {
+        ok: true,
+        added: toAdd.length,
+        total: totalCount || incoming.length,
+        message: `ดึงรอตรวจแล้ว ${toAdd.length} ไฟล์`,
+        tone: 'success' as const
+      };
+    } catch (err: any) {
+      const detail = err?.message || '';
+      return {
+        ok: false,
+        added: 0,
+        total: 0,
+        message: detail ? `ดึงเอกสารรอตรวจไม่สำเร็จ (${detail})` : 'ดึงเอกสารรอตรวจไม่สำเร็จ',
+        tone: 'error' as const
+      };
+    } finally {
+      setPullingPending(false);
+    }
+  };
   const importLocalPdfs = (fileListLike: FileList | File[] | null | undefined) => {
     const incoming = Array.from(fileListLike || []).filter(
       (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '')
@@ -869,11 +1631,14 @@ export default function Page() {
     <main className="min-h-screen grid place-items-center p-4">
       <form onSubmit={enter} className="w-full max-w-sm rounded-2xl bg-white/90 backdrop-blur border border-slate-200/80 shadow-xl shadow-slate-900/5 p-6 space-y-4">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-blue-900 text-white grid place-items-center shadow-md shadow-blue-950/20">
-            <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
-            </svg>
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="EasySign Drive"
+            width={44}
+            height={44}
+            draggable={false}
+            className="w-11 h-11 shrink-0 drop-shadow-md select-none"
+          />
           <div>
             <h1 className="text-xl font-bold text-slate-900 leading-tight">EasySign Drive</h1>
             <p className="text-xs text-slate-500">ระบบเซ็นเอกสาร PDF ออนไลน์</p>
@@ -1062,6 +1827,22 @@ export default function Page() {
     (dailyYear ? 1 : 0) +
     (dailyMonth ? 1 : 0);
 
+  const resetDocsFilters = () => {
+    setQuery('');
+    setFilterYear('');
+    setFilterMonth('');
+    setSortBy('name_asc');
+    setStatusFilter(defaultStatus);
+    setPageIdx(0);
+  };
+
+  const resetDailyFilters = () => {
+    setDailyQuery('');
+    setDailyYear('');
+    setDailyMonth('');
+    setDailyStatusFilter(defaultStatus);
+  };
+
   const navItems = [
     { id: 'home', label: 'หน้าแรก', icon: <HomeIcon /> },
     { id: 'batch', label: 'เซ็นเอกสาร', icon: <BatchIcon />, badge: selectedBatch.length || 0, badgeTone: 'teal' },
@@ -1073,96 +1854,133 @@ export default function Page() {
   return (
     <div className="h-dvh flex flex-col sm:flex-row overflow-hidden">
       {/* เมนูข้างซ้ายสำหรับคอม (ย่อ/ขยายด้านล่าง) */}
-      <aside className={`hidden sm:flex sm:flex-col shrink-0 bg-white border-r border-slate-200/80 justify-between px-3 pt-2 pb-3 overflow-hidden transition-[width] duration-200 ease-out ${
-        sidebarCollapsed ? 'w-16' : 'w-56'
+      <aside className={`hidden sm:flex sm:flex-col shrink-0 bg-white border-r border-slate-200/80 justify-between overflow-hidden transition-[width] duration-200 ease-out ${
+        sidebarCollapsed ? 'w-[68px]' : 'w-[228px]'
       }`}>
-        <div className="space-y-4">
-          <div className="h-10 flex items-center">
-            <div className="w-10 h-10 grid place-items-center shrink-0">
-              <div className="w-9 h-9 rounded-xl bg-blue-900 text-white grid place-items-center shadow-sm">
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
-                </svg>
-              </div>
-            </div>
-            <div className={`ml-2 min-w-0 whitespace-nowrap overflow-hidden transition-opacity duration-150 ${
-              sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
-            }`}>
-              <h1 className="text-sm font-bold text-slate-900 leading-tight truncate">EasySign Drive</h1>
-              <p className="text-[11px] text-slate-500 truncate">ระบบเซ็นเอกสาร PDF</p>
-            </div>
+        <div className="flex flex-col min-h-0">
+          {/* ส่วนหัวโลโก้ */}
+          <div className={`h-14 px-3.5 flex items-center border-b border-slate-100 shrink-0 ${sidebarCollapsed ? 'justify-center px-0' : ''}`}>
+            <button
+              type="button"
+              onClick={() => { setTab('home'); loadDashboard(true); }}
+              title="EasySign Drive — หน้าแรก"
+              className="flex items-center min-w-0 text-left focus:outline-none group"
+            >
+              <img
+                src="/favicon.svg"
+                alt="EasySign Drive"
+                width={36}
+                height={36}
+                draggable={false}
+                className="w-9 h-9 shrink-0 drop-shadow-sm select-none transition-transform duration-150 group-hover:scale-[1.03]"
+              />
+              {!sidebarCollapsed && (
+                <div className="ml-2.5 min-w-0 whitespace-nowrap overflow-hidden">
+                  <h1 className="text-[13.5px] font-bold text-slate-900 leading-tight truncate tracking-tight">EasySign Drive</h1>
+                  <p className="text-[10.5px] text-slate-500 truncate mt-0.5">ระบบเซ็นเอกสาร PDF</p>
+                </div>
+              )}
+            </button>
           </div>
 
-          <nav aria-label="เมนูหลัก" className="space-y-1">
-            {navItems.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                title={item.label}
-                onClick={() => {
-                  setTab(item.id);
-                  if (item.id === 'home') loadDashboard(true);
-                  if (item.id === 'daily') loadDaily(dailyDate);
-                }}
-                className={`relative w-full h-10 flex items-center rounded-xl text-sm font-medium transition-colors ${
-                  tab === item.id
-                    ? 'bg-blue-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-blue-50/70 hover:text-blue-950'
-                }`}
-              >
-                <span className="relative w-10 h-10 grid place-items-center shrink-0">
-                  {item.icon}
-                  {sidebarCollapsed && item.badge > 0 && (
-                    <span className={`absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold grid place-items-center tabular-nums shadow-sm ${
-                      item.badgeTone === 'amber' ? 'bg-amber-600' : 'bg-emerald-600'
-                    }`}>
-                      {item.badgeTone === 'amber' ? fmtNum(item.badge) : item.badge}
-                    </span>
+          {/* รายการเมนูหลัก */}
+          <nav aria-label="เมนูหลัก" className="px-2.5 py-3 space-y-1">
+            {!sidebarCollapsed && (
+              <p className="px-2.5 pb-1 text-[10px] font-semibold text-slate-400 tracking-wide">
+                เมนูหลัก
+              </p>
+            )}
+            {navItems.filter(item => item.id !== 'profile').map(item => {
+              const isActive = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.badge > 0 ? `${item.label} (${fmtNum(item.badge)})` : item.label}
+                  onClick={() => {
+                    setTab(item.id);
+                    if (item.id === 'home') { loadDashboard(true); refreshFolderPrefs(); }
+                    if (item.id === 'docs') refreshFolderPrefs();
+                    if (item.id === 'daily') { refreshFolderPrefs(); loadDaily(dailyDate); }
+                  }}
+                  className={`group relative w-full h-10 flex items-center rounded-xl text-[13px] transition-all duration-150 ${
+                    sidebarCollapsed ? 'justify-center px-0' : 'px-2.5 gap-2.5'
+                  } ${
+                    isActive
+                      ? 'bg-blue-50/90 text-blue-950 font-semibold ring-1 ring-inset ring-blue-200/75 shadow-2xs'
+                      : 'text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  {isActive && !sidebarCollapsed && (
+                    <span
+                      className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-blue-900"
+                      aria-hidden="true"
+                    />
                   )}
-                </span>
-                <div className={`flex-1 min-w-0 flex items-center gap-2 pr-2.5 overflow-hidden whitespace-nowrap transition-opacity duration-150 ${
-                  sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
-                }`}>
-                  <span className="flex-1 text-left truncate">{item.label}</span>
-                  {item.badge > 0 && (
-                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${
-                      tab === item.id
-                        ? 'bg-white/25 text-white'
-                        : item.badgeTone === 'amber'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-emerald-100 text-emerald-800'
-                    }`}>
-                      {item.badgeTone === 'amber' ? fmtNum(item.badge) : item.badge}
-                    </span>
+                  <span className={`relative w-7 h-7 rounded-lg grid place-items-center shrink-0 transition-colors ${
+                    isActive
+                      ? 'text-blue-900'
+                      : 'text-slate-400 group-hover:text-slate-700'
+                  }`}>
+                    {item.icon}
+                    {sidebarCollapsed && item.badge > 0 && (
+                      <span className={`absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold grid place-items-center tabular-nums shadow-sm ring-2 ring-white ${
+                        item.badgeTone === 'amber' ? 'bg-amber-600' : 'bg-emerald-600'
+                      }`}>
+                        {item.badge > 99 ? '99+' : fmtNum(item.badge)}
+                      </span>
+                    )}
+                  </span>
+                  {!sidebarCollapsed && (
+                    <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden whitespace-nowrap">
+                      <span className="flex-1 text-left truncate">{item.label}</span>
+                      {item.badge > 0 && (
+                        <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 leading-none ${
+                          item.badgeTone === 'amber'
+                            ? isActive ? 'bg-amber-100 text-amber-800 ring-1 ring-inset ring-amber-200' : 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200/80'
+                            : isActive ? 'bg-emerald-100 text-emerald-800 ring-1 ring-inset ring-emerald-200' : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80'
+                        }`}>
+                          {fmtNum(item.badge)}
+                        </span>
+                      )}
+                    </div>
                   )}
-                </div>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </nav>
         </div>
 
-        <div className="border-t border-slate-100 pt-2.5 space-y-1.5">
+        {/* ส่วนล่าง: โปรไฟล์ผู้ใช้ + ปุ่มย่อ/ขยาย */}
+        <div className="border-t border-slate-100 p-2.5 space-y-1.5 shrink-0 bg-slate-50/40">
           <button
             type="button"
             title={`${user.name} (${ROLES[user.role]}) — เปิดโปรไฟล์`}
-            onClick={() => setTab('profile')}
-            className={`w-full h-11 flex items-center rounded-xl text-left transition-colors hover:bg-slate-100 ${
-              tab === 'profile' ? 'bg-blue-50 ring-1 ring-inset ring-blue-100' : ''
+            onClick={() => { setTab('profile'); refreshFolderPrefs(); }}
+            className={`group relative w-full flex items-center rounded-xl transition-all duration-150 ${
+              sidebarCollapsed ? 'justify-center h-10 p-0' : 'p-2 gap-2.5 text-left'
+            } ${
+              tab === 'profile'
+                ? 'bg-blue-50/90 ring-1 ring-inset ring-blue-200/80 shadow-2xs'
+                : 'hover:bg-white hover:ring-1 hover:ring-inset hover:ring-slate-200/80'
             }`}
           >
-            <span className="w-10 h-11 grid place-items-center shrink-0">
-              <div className="w-8 h-8 rounded-lg bg-blue-900 text-white text-xs font-bold grid place-items-center">
-                {(user.name || user.username || 'U').slice(0, 1).toUpperCase()}
-              </div>
+            <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-900 to-indigo-800 text-white text-xs font-bold grid place-items-center shrink-0 shadow-xs ring-2 ring-white">
+              {(user.name || user.username || 'U').slice(0, 1).toUpperCase()}
             </span>
-            <div className={`ml-1.5 pr-2 min-w-0 flex-1 whitespace-nowrap overflow-hidden transition-opacity duration-150 ${
-              sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
-            }`}>
-              <p className="text-xs font-semibold text-slate-900 truncate">{user.name}</p>
-              <p className="text-[10px] text-blue-900 font-medium truncate">
-                {ROLES[user.role]} · @{user.username}
-              </p>
-            </div>
+            {!sidebarCollapsed && (
+              <>
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  <p className="text-xs font-semibold text-slate-900 truncate leading-tight">{user.name}</p>
+                  <p className="text-[10px] text-slate-500 truncate mt-0.5 leading-tight">
+                    <span className="font-semibold text-blue-900">{ROLES[user.role]}</span> · @{user.username}
+                  </p>
+                </div>
+                <svg className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500 shrink-0 transition-colors" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                  <path fillRule="evenodd" d="M7.22 4.22a.75.75 0 0 1 1.06 0l5.25 5.25a.75.75 0 0 1 0 1.06l-5.25 5.25a.75.75 0 0 1-1.06-1.06L11.94 10 7.22 5.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                </svg>
+              </>
+            )}
           </button>
 
           <button
@@ -1170,18 +1988,14 @@ export default function Page() {
             onClick={toggleSidebar}
             title={sidebarCollapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
             aria-label={sidebarCollapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
-            className="w-full h-8 flex items-center rounded-xl ring-1 ring-inset ring-slate-200 bg-slate-50/80 hover:bg-slate-100 text-slate-500 hover:text-slate-800 font-medium text-xs transition-colors"
+            className={`w-full h-8 flex items-center rounded-lg text-[11px] font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 transition-colors ${
+              sidebarCollapsed ? 'justify-center px-0' : 'px-2.5 gap-2'
+            }`}
           >
-            <span className="w-10 h-8 grid place-items-center shrink-0">
-              <svg className={`w-3.5 h-3.5 transition-transform duration-200 ${sidebarCollapsed ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path fillRule="evenodd" d="M12.78 15.78a.75.75 0 0 1-1.06 0l-5.25-5.25a.75.75 0 0 1 0-1.06l5.25-5.25a.75.75 0 1 1 1.06 1.06L8.06 10l4.72 4.72a.75.75 0 0 1 0 1.06Z" clipRule="evenodd" />
-              </svg>
-            </span>
-            <span className={`pr-3 whitespace-nowrap overflow-hidden transition-opacity duration-150 ${
-              sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
-            }`}>
-              ย่อเมนู
-            </span>
+            <svg className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${sidebarCollapsed ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fillRule="evenodd" d="M12.78 15.78a.75.75 0 0 1-1.06 0l-5.25-5.25a.75.75 0 0 1 0-1.06l5.25-5.25a.75.75 0 1 1 1.06 1.06L8.06 10l4.72 4.72a.75.75 0 0 1 0 1.06Z" clipRule="evenodd" />
+            </svg>
+            {!sidebarCollapsed && <span className="truncate">ย่อแถบเมนู</span>}
           </button>
         </div>
       </aside>
@@ -1190,13 +2004,16 @@ export default function Page() {
       {tab !== 'batch' && (
       <header className="shrink-0 z-20 bg-white/92 backdrop-blur-md border-b border-slate-200/80">
         {/* แถบบนหลัก: ความสูง ระยะขอบ และแนวจัดวางเท่ากันทุกหน้า (รวมหน้าเซ็น) */}
-        <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 h-11 sm:h-12 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 min-w-0 shrink-0">
-            <div className="sm:hidden w-8 h-8 rounded-xl bg-blue-900 text-white grid place-items-center shrink-0 shadow-sm">
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
-              </svg>
-            </div>
+        <div className="w-full px-3 sm:px-5 lg:px-6 h-11 sm:h-12 flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <img
+              src="/favicon.svg"
+              alt="EasySign Drive"
+              width={34}
+              height={34}
+              draggable={false}
+              className="sm:hidden w-[34px] h-[34px] shrink-0 drop-shadow-sm select-none"
+            />
             <div className="min-w-0">
               <h2 className="text-sm sm:text-[15px] font-bold text-slate-900 leading-tight truncate whitespace-nowrap">
                 {tab === 'home' ? 'หน้าแรก' : tab === 'docs' ? 'เอกสาร' : tab === 'daily' ? 'รายวัน' : 'โปรไฟล์'}
@@ -1207,94 +2024,110 @@ export default function Page() {
             </div>
           </div>
 
-          {/* ตัวกรองกลางแถบบนตามแต่ละเมนู */}
-          {tab === 'home' && (
-            <div className="flex-1 min-w-0 flex items-center justify-end gap-2">
-              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 h-8 text-[11px] font-medium text-slate-600 whitespace-nowrap tabular-nums">
-                <CalendarIcon />
-                <span>วันนี้ {formatThaiDate(todayBangkok())}</span>
-              </span>
-            </div>
-          )}
-
-          {tab === 'profile' && <div className="flex-1" />}
-
-          {(tab === 'docs' || tab === 'daily') && (() => {
-            const isDocs = tab === 'docs';
-            const isFilterOpen = isDocs ? filterOpen : dailyFilterOpen;
-            const toggleFilter = () => (isDocs ? setFilterOpen(v => !v) : setDailyFilterOpen(v => !v));
-            const activeFilterCount = isDocs ? docsActiveCount : dailyActiveCount;
-            const isSelectActive = isDocs ? selectMode : dailySelectMode;
-            const selectDisabled = !isSelectActive && (isDocs ? (isReadOnlyStatus || visibleFiles.length === 0) : signableVisibleItems.length === 0);
-            const toggleSelect = () => (isDocs ? setSelectMode(prev => !prev) : setDailySelectMode(prev => !prev));
-            return (
-              <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  aria-expanded={isFilterOpen}
-                  aria-label="ตัวกรอง"
-                  title={activeFilterCount > 0 ? `ตัวกรอง (${activeFilterCount})` : 'ตัวกรอง'}
-                  onClick={toggleFilter}
-                  className={`relative shrink-0 w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
-                    isFilterOpen
-                      ? 'bg-slate-800 border-slate-800 text-white shadow-sm'
-                      : activeFilterCount > 0
-                        ? 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100/70'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" />
-                  </svg>
-                  {activeFilterCount > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-sky-600 text-white text-[9px] font-bold tabular-nums inline-flex items-center justify-center shadow-sm ring-2 ring-white">
-                      {activeFilterCount}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={selectDisabled}
-                  onClick={toggleSelect}
-                  className={`relative overflow-hidden shrink-0 w-[82px] sm:w-[108px] h-8 inline-flex items-center justify-center gap-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-all duration-200 hover:-translate-y-px active:translate-y-0 active:scale-[0.96] disabled:opacity-35 disabled:shadow-none disabled:hover:translate-y-0 ${
-                    isSelectActive
-                      ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white shadow-sm shadow-emerald-950/20 ring-2 ring-emerald-500/25'
-                      : 'btn-select-shine bg-blue-900 hover:bg-blue-800 border-blue-900 text-white shadow-sm shadow-blue-950/25'
-                  }`}
-                >
-                  <span key={isSelectActive ? 'icon-done' : 'icon-pick'} className="select-icon-pop inline-flex items-center justify-center shrink-0">
-                    {isSelectActive ? (
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                        <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" />
-                      </svg>
-                    ) : (
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
-                        <rect x="4" y="4" width="16" height="16" rx="3" />
-                        <path strokeLinecap="round" strokeLinejoin="round" d="m8.5 12.2 2.3 2.3 4.7-4.8" />
-                      </svg>
-                    )}
-                  </span>
-                  <span key={isSelectActive ? 'lbl-done' : 'lbl-pick'} className="select-label-in inline-flex items-center">
-                    <span className="sm:hidden">{isSelectActive ? 'เสร็จสิ้น' : 'เลือก'}</span>
-                    <span className="hidden sm:inline">{isSelectActive ? 'เสร็จสิ้น' : 'เลือกเซ็น'}</span>
-                  </span>
-                </button>
-              </div>
-            );
-          })()}
-
           {tab !== 'profile' && (
-            <button
-              className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium w-8 sm:w-auto sm:px-2.5 h-8 text-xs disabled:opacity-50"
-              onClick={() => (tab === 'docs' ? load(folderId) : tab === 'daily' ? loadDaily(dailyDate, true) : loadDashboard())}
-              disabled={tab === 'docs' ? loading : tab === 'daily' ? dailyLoading : dashLoading}
-              title="รีเฟรช"
-              aria-label="รีเฟรช"
-            >
-              <RefreshIcon spin={tab === 'docs' ? loading : tab === 'daily' ? dailyLoading : dashLoading} />
-              <span className="hidden sm:inline">รีเฟรช</span>
-            </button>
+            <div className="ml-auto shrink-0 flex items-center justify-end gap-1.5">
+              {tab === 'home' && (
+                <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 h-8 text-[11px] font-medium text-slate-600 whitespace-nowrap tabular-nums shrink-0">
+                  <CalendarIcon />
+                  <span>วันนี้ {formatThaiDate(todayBangkok())}</span>
+                </span>
+              )}
+
+              {(tab === 'docs' || tab === 'daily') && (() => {
+                const isDocs = tab === 'docs';
+                const isFilterOpen = isDocs ? filterOpen : dailyFilterOpen;
+                const toggleFilter = () => (isDocs ? setFilterOpen(v => !v) : setDailyFilterOpen(v => !v));
+                const activeFilterCount = isDocs ? docsActiveCount : dailyActiveCount;
+                const resetFilters = isDocs ? resetDocsFilters : resetDailyFilters;
+                const isSelectActive = isDocs ? selectMode : dailySelectMode;
+                const selectDisabled = !isSelectActive && (isDocs ? (isReadOnlyStatus || visibleFiles.length === 0) : signableVisibleItems.length === 0);
+                const toggleSelect = () => (isDocs ? setSelectMode(prev => !prev) : setDailySelectMode(prev => !prev));
+                return (
+                  <>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={resetFilters}
+                        title="ล้างตัวกรองทั้งหมด"
+                        aria-label="ล้างตัวกรองทั้งหมด"
+                        className="shrink-0 h-8 px-2 sm:px-2.5 rounded-lg border border-rose-200/90 bg-rose-50/85 hover:bg-rose-100 text-[10.5px] sm:text-[11px] font-semibold text-rose-700 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                      >
+                        <span className="text-xs leading-none" aria-hidden="true">×</span>
+                        <span className="sm:hidden">ล้าง</span>
+                        <span className="hidden sm:inline">ล้างตัวกรอง</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      aria-expanded={isFilterOpen}
+                      aria-label="ตัวกรอง"
+                      title={activeFilterCount > 0 ? `ตัวกรอง (${activeFilterCount})` : 'ตัวกรอง'}
+                      onClick={toggleFilter}
+                      className={`relative shrink-0 w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
+                        isFilterOpen
+                          ? 'bg-slate-800 border-slate-800 text-white shadow-sm'
+                          : activeFilterCount > 0
+                            ? 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100/70'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" />
+                      </svg>
+                      {activeFilterCount > 0 && (
+                        <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-sky-600 text-white text-[9px] font-bold tabular-nums inline-flex items-center justify-center shadow-sm ring-2 ring-white">
+                          {activeFilterCount}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={selectDisabled}
+                      onClick={toggleSelect}
+                      className={`relative overflow-hidden shrink-0 w-[80px] sm:w-[104px] h-8 inline-flex items-center justify-center gap-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-all duration-200 hover:-translate-y-px active:translate-y-0 active:scale-[0.96] disabled:opacity-35 disabled:shadow-none disabled:hover:translate-y-0 ${
+                        isSelectActive
+                          ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white shadow-sm shadow-emerald-950/20 ring-2 ring-emerald-500/25'
+                          : 'btn-select-shine bg-blue-900 hover:bg-blue-800 border-blue-900 text-white shadow-sm shadow-blue-950/25'
+                      }`}
+                    >
+                      <span key={isSelectActive ? 'icon-done' : 'icon-pick'} className="select-icon-pop inline-flex items-center justify-center shrink-0">
+                        {isSelectActive ? (
+                          <svg className="w-4 h-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fillRule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clipRule="evenodd" />
+                          </svg>
+                        ) : (
+                          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M11 6h9" />
+                            <path d="M11 12h9" />
+                            <path d="M11 18h9" />
+                            <path d="m3.5 6 1.6 1.6 2.8-2.8" />
+                            <path d="m3.5 12 1.6 1.6 2.8-2.8" />
+                            <circle cx="5.5" cy="18" r="1.4" />
+                          </svg>
+                        )}
+                      </span>
+                      <span key={isSelectActive ? 'lbl-done' : 'lbl-pick'} className="select-label-in inline-flex items-center">
+                        <span className="sm:hidden">{isSelectActive ? 'เสร็จสิ้น' : 'เลือก'}</span>
+                        <span className="hidden sm:inline">{isSelectActive ? 'เสร็จสิ้น' : 'เลือกเซ็น'}</span>
+                      </span>
+                    </button>
+                  </>
+                );
+              })()}
+
+              <button
+                className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium w-8 sm:w-auto sm:px-2.5 h-8 text-xs disabled:opacity-50 transition-colors"
+                onClick={() => (tab === 'docs' ? load(folderId) : tab === 'daily' ? loadDaily(dailyDate, true) : loadDashboard())}
+                disabled={tab === 'docs' ? loading : tab === 'daily' ? dailyLoading : dashLoading}
+                title="รีเฟรช"
+                aria-label="รีเฟรช"
+              >
+                <RefreshIcon spin={tab === 'docs' ? loading : tab === 'daily' ? dailyLoading : dashLoading} />
+                <span className="hidden sm:inline">รีเฟรช</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -1302,8 +2135,8 @@ export default function Page() {
       )}
 
       {tab === 'home' && (
-        <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 overflow-y-auto thin-scroll">
-          <div className="w-full max-w-6xl mx-auto space-y-2.5 sm:space-y-3">
+        <main className="flex-1 min-h-0 w-full px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 overflow-y-auto thin-scroll">
+          <div className="w-full space-y-2.5 sm:space-y-3">
             {selectedBatch.length > 0 && (
               <section className="rounded-2xl bg-blue-950 text-white px-3.5 py-2 sm:px-4 shadow-sm flex items-center justify-between gap-3">
                 <p className="text-xs font-medium text-blue-50 truncate tabular-nums">
@@ -1320,501 +2153,459 @@ export default function Page() {
               </section>
             )}
 
-            {/* การ์ดสรุปสถานะ 4 ช่อง */}
-            <section className="space-y-1.5">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
-                {[
-                  {
-                    status: 'wait_head',
-                    label: 'รอหัวหน้า',
-                    sub: user.role === 'HEAD' ? 'งานของคุณ' : 'รอดำเนินการ',
-                    count: dash?.waitingHead,
-                    ring: user.role === 'HEAD'
-                      ? 'border-amber-300 bg-amber-50/40 hover:bg-amber-50/80 ring-1 ring-inset ring-amber-200'
-                      : 'border-amber-200/80 hover:border-amber-300 bg-white hover:bg-amber-50/30',
-                    dot: 'bg-amber-500',
-                    text: 'text-amber-700',
-                    num: 'text-amber-900',
-                    mine: user.role === 'HEAD'
-                  },
-                  {
-                    status: 'wait_pcqi',
-                    label: 'รอ PCQI',
-                    sub: user.role === 'PCQI' ? 'งานของคุณ' : 'รอดำเนินการ',
-                    count: dash?.waitingPcqi,
-                    ring: user.role === 'PCQI'
-                      ? 'border-sky-300 bg-sky-50/40 hover:bg-sky-50/80 ring-1 ring-inset ring-sky-200'
-                      : 'border-sky-200/80 hover:border-sky-300 bg-white hover:bg-sky-50/30',
-                    dot: 'bg-sky-500',
-                    text: 'text-sky-700',
-                    num: 'text-sky-900',
-                    mine: user.role === 'PCQI'
-                  },
-                  {
-                    status: 'completed',
-                    label: 'อนุมัติครบ',
-                    sub: 'เซ็นครบทั้ง 2 ฝ่าย',
-                    count: dash?.completed,
-                    ring: 'border-emerald-200/80 hover:border-emerald-300 bg-white hover:bg-emerald-50/30',
-                    dot: 'bg-emerald-500',
-                    text: 'text-emerald-700',
-                    num: 'text-emerald-900',
-                    mine: false
-                  },
-                  {
-                    status: 'rejected',
-                    label: 'ไม่อนุมัติ',
-                    sub: 'ส่งกลับแก้ไข',
-                    count: dash?.rejectedCount,
-                    ring: 'border-rose-200/80 hover:border-rose-300 bg-white hover:bg-rose-50/30',
-                    dot: 'bg-rose-500',
-                    text: 'text-rose-700',
-                    num: 'text-rose-900',
-                    mine: false
-                  }
-                ].map(card => (
-                  <button
-                    key={card.status}
-                    type="button"
-                    onClick={() => { changeStatus(card.status); setTab('docs'); }}
-                    className={`text-left rounded-2xl border shadow-sm px-3 py-2.5 sm:px-3.5 transition-all active:scale-[0.99] flex items-center justify-between gap-2 ${card.ring}`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${card.dot}`} />
-                        <span className={`text-[11px] sm:text-xs font-bold truncate ${card.text}`}>
-                          {card.label}
-                        </span>
-                      </div>
-                      <p className={`text-[10px] truncate mt-0.5 ${card.mine ? 'text-blue-900 font-semibold' : 'text-slate-400'}`}>
-                        {card.sub}
-                      </p>
-                    </div>
-                    <span className={`text-xl sm:text-2xl font-bold tabular-nums leading-none shrink-0 ${card.num}`}>
-                      {dashLoading && !dash ? '…' : fmtNum(card.count ?? 0)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
             {/* โฟลเดอร์ที่ปักหมุด (ทางลัดเข้าโฟลเดอร์ประจำ) */}
             {pinnedItems.length > 0 && (
-              <section className="rounded-2xl bg-white border border-amber-200/80 shadow-sm px-3 sm:px-3.5 py-2 flex items-center gap-2 min-w-0">
-                <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 whitespace-nowrap">
-                  <PinIcon filled />
-                  <span>ปักหมุด ({pinnedItems.length})</span>
+              <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm px-3 h-10 sm:h-11 flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 whitespace-nowrap shrink-0">
+                  <span className="text-amber-500 inline-flex items-center">
+                    <PinIcon filled />
+                  </span>
+                  <span className="hidden sm:inline">ปักหมุด</span>
+                  <span className="text-[10px] font-semibold text-slate-400 tabular-nums">{visiblePinnedItems.length}</span>
                 </span>
-                <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto thin-scroll">
-                  {pinnedItems.map(p => (
-                    <div
-                      key={p.id}
-                      className="shrink-0 inline-flex items-center rounded-lg border border-amber-200 bg-amber-50/75 hover:bg-amber-100/80 text-amber-950 overflow-hidden h-7 max-w-[190px] transition-colors"
-                    >
+
+                <span className="h-4 w-px bg-slate-200/90 shrink-0" aria-hidden="true" />
+
+                <div className="relative flex-1 min-w-0">
+                  <div ref={pinScrollRef} className="flex items-center gap-1.5 overflow-x-auto thin-scroll pr-4">
+                    {visiblePinnedItems.map(p => (
                       <button
+                        key={p.id}
                         type="button"
                         onClick={() => openPinned(p)}
                         title={p.path ? `${p.path} / ${p.name}` : p.name}
-                        className="px-2 h-full inline-flex items-center gap-1 text-[11px] font-medium min-w-0"
+                        className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200/85 bg-slate-50/80 hover:bg-blue-50 hover:border-blue-200 text-slate-700 hover:text-blue-950 h-6.5 px-2 max-w-[148px] text-[10px] sm:text-[11px] font-medium transition-colors"
                       >
+                        <svg className="w-3 h-3 shrink-0 text-amber-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M2.25 6.75A2.25 2.25 0 0 1 4.5 4.5h4.379a2.25 2.25 0 0 1 1.59.659l1.06 1.06a.75.75 0 0 0 .531.22H19.5a2.25 2.25 0 0 1 2.25 2.25v9A2.25 2.25 0 0 1 19.5 19.94h-15a2.25 2.25 0 0 1-2.25-2.25v-10.94Z" />
+                        </svg>
                         <span className="truncate">{p.name}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => togglePin(p)}
-                        title="เลิกปักหมุดโฟลเดอร์"
-                        aria-label={`เลิกปักหมุด ${p.name}`}
-                        className="px-1.5 h-full border-l border-amber-200/80 text-amber-600 hover:bg-rose-50 hover:text-rose-600 text-xs leading-none"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                  <div className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-white to-transparent" aria-hidden="true" />
                 </div>
+
+                <button
+                  type="button"
+                  onClick={openPinManager}
+                  className="shrink-0 px-2 h-6 rounded-md text-[11px] font-semibold text-slate-500 hover:text-blue-900 hover:bg-slate-100 whitespace-nowrap transition-colors"
+                >
+                  จัดการ
+                </button>
               </section>
             )}
 
-            {/* แผนภูมิแท่งความเคลื่อนไหว (วัน/เดือน/ปี) + การเซ็นล่าสุด */}
+            {/* ภาพรวมเปรียบเทียบทั้งหมด + การเซ็นล่าสุด */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
-              {/* แผนภูมิแท่งเทียบยอดเซ็น หัวหน้า vs PCQI (สลับดู 7 วัน / เดือน / ปี) */}
+              {/* การ์ดเปรียบเทียบความคืบหน้าทั้งหมด */}
               {(() => {
-                const todayStr = todayBangkok();
-                const curYm = todayStr.slice(0, 7);
-                const curYear = todayStr.slice(0, 4);
-                const curYearNum = Number(curYear) || new Date().getFullYear();
-                const curMonthNum = Number(todayStr.slice(5, 7)) || (new Date().getMonth() + 1);
+                const completed = Number(dash?.completed || 0);
+                const waitingPcqiPartial = Number(dash?.waitingPcqiPartial || 0);
+                const waitingHeadPartial = Number(dash?.waitingHeadPartial || 0);
+                const unsignedCount = Number(dash?.unsignedCount || 0);
+                const rejectedCount = Number(dash?.rejectedCount || 0);
+                const waitingHead = Number(dash?.waitingHead || 0);
+                const waitingPcqi = Number(dash?.waitingPcqi || 0);
 
-                const fallbackDay = Array.from({ length: 7 }, (_, i) => {
-                  const d = new Date(Date.now() - (6 - i) * 86_400_000);
-                  const parts = new Intl.DateTimeFormat('en-CA', {
-                    timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit'
-                  }).formatToParts(d);
-                  const y = parts.find(p => p.type === 'year')?.value;
-                  const m = parts.find(p => p.type === 'month')?.value;
-                  const day = parts.find(p => p.type === 'day')?.value;
-                  return { date: y && m && day ? `${y}-${m}-${day}` : '', head: 0, pcqi: 0, total: 0 };
-                });
-                const fallbackMonth = Array.from({ length: 6 }, (_, i) => {
-                  const dt = new Date(Date.UTC(curYearNum, curMonthNum - 1 - (5 - i), 15));
-                  const ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
-                  return { date: ym, head: 0, pcqi: 0, total: 0 };
-                });
-                const fallbackYear = Array.from({ length: 5 }, (_, i) => ({
-                  date: String(curYearNum - (4 - i)),
-                  head: 0,
-                  pcqi: 0,
-                  total: 0
-                }));
+                const totalDocs = Number(dash?.totalDocs ?? (completed + waitingPcqiPartial + waitingHeadPartial + unsignedCount + rejectedCount));
+                const headSignedDocs = Number(dash?.headSignedDocs ?? (completed + waitingPcqiPartial));
+                const pcqiSignedDocs = Number(dash?.pcqiSignedDocs ?? (completed + waitingHeadPartial));
+                const actionableDocs = completed + waitingPcqiPartial + waitingHeadPartial + unsignedCount;
+                const safeTotal = totalDocs > 0 ? totalDocs : 1;
+                const safeActionable = actionableDocs > 0 ? actionableDocs : 1;
 
-                const rows = chartPeriod === 'month'
-                  ? (Array.isArray(dash?.monthlyActivity) && dash.monthlyActivity.length ? dash.monthlyActivity : fallbackMonth)
-                  : chartPeriod === 'year'
-                    ? (Array.isArray(dash?.yearlyActivity) && dash.yearlyActivity.length ? dash.yearlyActivity : fallbackYear)
-                    : (Array.isArray(dash?.weeklyActivity) && dash.weeklyActivity.length ? dash.weeklyActivity : fallbackDay);
-
-                const headSum = rows.reduce((sum, r) => sum + (r.head || 0), 0);
-                const pcqiSum = rows.reduce((sum, r) => sum + (r.pcqi || 0), 0);
-                const rawMax = Math.max(0, ...rows.map(r => Math.max(r.head || 0, r.pcqi || 0)));
-                const chartStep = rawMax <= 4 ? 1 : rawMax <= 10 ? 2 : rawMax <= 25 ? 5 : Math.ceil(rawMax / 4 / 5) * 5;
-                const chartMax = Math.max(4, Math.ceil(rawMax / (chartStep * 2)) * (chartStep * 2));
-                const chartMid = Math.round(chartMax / 2);
-                const activeIdx = chartActiveIdx !== null && rows[chartActiveIdx] ? chartActiveIdx : rows.length - 1;
-                const activeItem = rows[activeIdx] || rows[rows.length - 1];
-
-                const formatBucket = (key, idx) => {
-                  if (chartPeriod === 'year') {
-                    const yNum = Number(key);
-                    const be = Number.isFinite(yNum) ? String(yNum + 543) : key;
-                    const isCur = key === curYear;
-                    return { sm: be, full: be, detail: isCur ? `ปี ${be} (ปีนี้)` : `ปี ${be}`, isCurrent: isCur };
+                const pct = (n: number, denom = safeTotal) => (denom > 0 ? Math.round((n / denom) * 100) : 0);
+                const fmtPct = (n: number, denom = safeTotal) => {
+                  if (n <= 0 || denom <= 0) return '0%';
+                  if (n >= denom) return '100%';
+                  const p = (n / denom) * 100;
+                  if (p < 0.1) return '<0.1%';
+                  if (p < 1 || p > 99) {
+                    if (p > 99.9) return '>99.9%';
+                    return `${p.toFixed(1)}%`;
                   }
-                  if (chartPeriod === 'month') {
-                    const y = key.slice(0, 4);
-                    const m = key.slice(5, 7);
-                    const mLabel = MONTH_SHORT[m] || m;
-                    const be = Number(y) ? String(Number(y) + 543) : y;
-                    const prevY = idx > 0 ? (rows[idx - 1]?.date || '').slice(0, 4) : y;
-                    const showYr = idx === 0 || y !== prevY;
-                    const isCur = key === curYm;
-                    return {
-                      sm: showYr ? `${mLabel}${be.slice(-2)}` : mLabel,
-                      full: showYr ? `${mLabel} ${be.slice(-2)}` : mLabel,
-                      detail: isCur ? `${mLabel} ${be} (เดือนนี้)` : `${mLabel} ${be}`,
-                      isCurrent: isCur
-                    };
-                  }
-                  const isToday = key === todayStr;
-                  if (isToday) return { sm: 'วันนี้', full: 'วันนี้', detail: 'วันนี้', isCurrent: true };
-                  if (!key || key.length < 10) return { sm: '-', full: '-', detail: '-', isCurrent: false };
-                  const dayNum = Number(key.slice(8, 10));
-                  const monthNum = Number(key.slice(5, 7));
-                  const monthShort = MONTH_SHORT[key.slice(5, 7)] || key.slice(5, 7);
-                  return {
-                    sm: `${dayNum}/${monthNum}`,
-                    full: `${dayNum} ${monthShort}`,
-                    detail: formatThaiDate(key),
-                    isCurrent: false
-                  };
+                  return `${Math.round(p)}%`;
                 };
+                const completedPct = totalDocs > 0 ? pct(completed, totalDocs) : 0;
+                const completedPctLabel = totalDocs > 0 ? fmtPct(completed, totalDocs) : '0%';
+                const headPctLabel = actionableDocs > 0 ? fmtPct(headSignedDocs, actionableDocs) : '0%';
+                const pcqiPctLabel = actionableDocs > 0 ? fmtPct(pcqiSignedDocs, actionableDocs) : '0%';
 
-                const activeMeta = activeItem ? formatBucket(activeItem.date, activeIdx) : { detail: '-' };
-                const gridColsCls = rows.length <= 5 ? 'grid-cols-5' : rows.length === 6 ? 'grid-cols-6' : 'grid-cols-7';
-                const scopeLabel = chartPeriod === 'month' ? '6 เดือนล่าสุด' : chartPeriod === 'year' ? '5 ปีล่าสุด' : '7 วันล่าสุด';
+                const segments = [
+                  { id: 'completed', label: 'อนุมัติครบ', hint: 'เซ็นครบทั้ง 2 ฝ่าย', count: completed, color: '#10b981' },
+                  { id: 'head_partial', label: 'หัวหน้าเซ็นแล้ว', hint: 'รอ PCQI เซ็นต่อ', count: waitingPcqiPartial, color: '#f59e0b' },
+                  { id: 'pcqi_partial', label: 'PCQI เซ็นแล้ว', hint: 'รอหัวหน้าเซ็นต่อ', count: waitingHeadPartial, color: '#0ea5e9' },
+                  { id: 'unsigned', label: 'ยังไม่เริ่มเซ็น', hint: 'ยังไม่มีใครเซ็น', count: unsignedCount, color: '#94a3b8' },
+                  { id: 'rejected', label: 'ไม่อนุมัติ', hint: 'ส่งกลับแก้ไข', count: rejectedCount, color: '#f43f5e' }
+                ];
+
+                // SVG Donut calculations
+                const radius = 44;
+                const stroke = 11;
+                const circumference = 2 * Math.PI * radius;
+                const segSum = segments.reduce((s, x) => s + x.count, 0);
+                let cumulativeOffset = 0;
+                const arcs = segSum > 0
+                  ? segments
+                      .filter(s => s.count > 0)
+                      .map(s => {
+                        const length = (s.count / segSum) * circumference;
+                        const arc = { ...s, length, offset: cumulativeOffset };
+                        cumulativeOffset += length;
+                        return arc;
+                      })
+                  : [];
+
+                const comparisonRows = [
+                  {
+                    id: 'HEAD',
+                    label: 'หัวหน้าเซ็นแล้ว',
+                    meta: waitingHead > 0 ? `ค้าง ${fmtNum(waitingHead)}` : actionableDocs > 0 ? 'ครบ' : '',
+                    done: headSignedDocs,
+                    total: actionableDocs,
+                    denom: safeActionable,
+                    pctLabel: headPctLabel,
+                    isMyTurn: user.role === 'HEAD' && waitingHead > 0,
+                    dotCls: 'bg-amber-500',
+                    barCls: 'bg-amber-500',
+                    numCls: 'text-amber-700',
+                    badgeCls: 'bg-amber-50 text-amber-800 border-amber-200/80',
+                    rowCls: user.role === 'HEAD'
+                      ? 'bg-amber-50/55 ring-1 ring-inset ring-amber-300/80 hover:bg-amber-50/80'
+                      : 'hover:bg-amber-50/45',
+                    turnCls: 'bg-amber-500 text-white shadow-2xs',
+                    onClick: () => { changeStatus('wait_head'); setTab('docs'); }
+                  },
+                  {
+                    id: 'PCQI',
+                    label: 'PCQI เซ็นแล้ว',
+                    meta: waitingPcqi > 0 ? `ค้าง ${fmtNum(waitingPcqi)}` : actionableDocs > 0 ? 'ครบ' : '',
+                    done: pcqiSignedDocs,
+                    total: actionableDocs,
+                    denom: safeActionable,
+                    pctLabel: pcqiPctLabel,
+                    isMyTurn: user.role === 'PCQI' && waitingPcqi > 0,
+                    dotCls: 'bg-sky-500',
+                    barCls: 'bg-sky-500',
+                    numCls: 'text-sky-700',
+                    badgeCls: 'bg-sky-50 text-sky-800 border-sky-200/80',
+                    rowCls: user.role === 'PCQI'
+                      ? 'bg-sky-50/55 ring-1 ring-inset ring-sky-300/80 hover:bg-sky-50/80'
+                      : 'hover:bg-sky-50/45',
+                    turnCls: 'bg-sky-600 text-white shadow-2xs',
+                    onClick: () => { changeStatus('wait_pcqi'); setTab('docs'); }
+                  }
+                ];
+
+                const secondaryStates = [
+                  {
+                    id: 'unsigned',
+                    label: 'ยังไม่เริ่มเซ็น',
+                    count: unsignedCount,
+                    pctLabel: totalDocs > 0 ? fmtPct(unsignedCount, segSum || safeTotal) : '0%',
+                    dotCls: 'bg-slate-400',
+                    numCls: 'text-slate-700',
+                    hoverCls: 'hover:bg-slate-100/70',
+                    onClick: () => { changeStatus('all'); setTab('docs'); }
+                  },
+                  {
+                    id: 'rejected',
+                    label: 'ไม่อนุมัติ',
+                    count: rejectedCount,
+                    pctLabel: totalDocs > 0 ? fmtPct(rejectedCount, segSum || safeTotal) : '0%',
+                    dotCls: 'bg-rose-500',
+                    numCls: 'text-rose-700',
+                    hoverCls: 'hover:bg-rose-50/70',
+                    onClick: () => { changeStatus('rejected'); setTab('docs'); }
+                  }
+                ];
 
                 return (
                   <section className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
-                    <div className="shrink-0 px-3.5 h-9 sm:h-10 border-b border-slate-100 flex items-center justify-between gap-2">
-                      <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">ความเคลื่อนไหวล่าสุด</h3>
-                      <div className="shrink-0 inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/70 gap-0.5" role="tablist" aria-label="ช่วงเวลาแผนภูมิ">
-                        {[
-                          { id: 'day' as const, label: '7 วัน' },
-                          { id: 'month' as const, label: 'เดือน' },
-                          { id: 'year' as const, label: 'ปี' }
-                        ].map(opt => {
-                          const active = chartPeriod === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              role="tab"
-                              aria-selected={active}
-                              onClick={() => {
-                                setChartPeriod(opt.id);
-                                setChartActiveIdx(null);
-                              }}
-                              className={`px-2 sm:px-2.5 h-6 rounded-md text-[10px] sm:text-[11px] whitespace-nowrap transition-colors ${
-                                active
-                                  ? 'bg-white text-blue-950 font-bold shadow-xs'
-                                  : 'text-slate-600 hover:text-slate-900 font-medium'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                    <div className="shrink-0 px-3.5 h-9 border-b border-slate-100 flex items-center justify-between gap-2">
+                      <h3 className="text-xs sm:text-[13px] font-bold text-slate-900 truncate">ภาพรวมเปรียบเทียบทั้งหมด</h3>
+                      <span className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-slate-100 border border-slate-200/70 px-2 h-5.5 text-[10px] font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                        <span>ทั้งหมด</span>
+                        <span className="font-bold text-blue-950">{dashLoading && !dash ? '…' : fmtNum(totalDocs)}</span>
+                        <span>ฉบับ</span>
+                      </span>
                     </div>
 
-                    <div className="px-3 sm:px-3.5 pt-2.5 flex items-center justify-between gap-2 text-[10px] sm:text-[11px]">
-                      <span className="text-slate-400 truncate">{scopeLabel} (ฉบับ)</span>
-                      <div className="shrink-0 flex items-center gap-2.5 sm:gap-3 text-slate-600 tabular-nums whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1">
-                          <span className="w-2.5 h-2.5 rounded-[3px] bg-amber-500 shrink-0" aria-hidden="true" />
-                          <span>หัวหน้า</span>
-                          <span className="font-bold text-slate-900">{dashLoading && !dash ? '…' : fmtNum(headSum)}</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <span className="w-2.5 h-2.5 rounded-[3px] bg-sky-500 shrink-0" aria-hidden="true" />
-                          <span>PCQI</span>
-                          <span className="font-bold text-slate-900">{dashLoading && !dash ? '…' : fmtNum(pcqiSum)}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex-1 px-2.5 sm:px-3.5 pt-1.5 pb-2 flex flex-col justify-between min-h-[195px] sm:min-h-[220px]">
-                      {dashLoading && !dash ? (
-                        <div className="flex-1 flex items-end justify-between gap-2 px-4 pb-6 pt-4 animate-pulse">
-                          {Array.from({ length: rows.length }, (_, i) => (
-                            <div key={i} className="flex-1 flex items-end justify-center gap-1 h-32">
-                              <div className="w-2.5 sm:w-3.5 rounded-t bg-amber-100" style={{ height: `${30 + ((i * 23) % 60)}%` }} />
-                              <div className="w-2.5 sm:w-3.5 rounded-t bg-sky-100" style={{ height: `${25 + ((i * 31) % 65)}%` }} />
+                    {dashLoading && !dash ? (
+                      <div className="flex-1 flex flex-col justify-between animate-pulse">
+                        <div className="px-3 py-3 sm:px-3.5 flex flex-col sm:flex-row items-center gap-3.5 flex-1">
+                          <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-[11px] border-slate-100 shrink-0" />
+                          <div className="flex-1 w-full space-y-3">
+                            {Array.from({ length: 2 }, (_, i) => (
+                              <div key={i} className="space-y-1.5">
+                                <div className="h-3 w-3/5 bg-slate-100 rounded" />
+                                <div className="h-2 w-full bg-slate-100 rounded-full" />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/45">
+                          {Array.from({ length: 2 }, (_, i) => (
+                            <div key={i} className="px-3 py-2 flex items-center justify-between">
+                              <div className="h-3 w-16 bg-slate-100 rounded" />
+                              <div className="h-3.5 w-10 bg-slate-100 rounded" />
                             </div>
                           ))}
                         </div>
-                      ) : (
-                        <div className="flex-1 flex flex-col min-h-0">
-                          <div className="relative flex-1 flex items-stretch min-h-[146px] sm:min-h-[166px]">
-                            {/* แกน Y ซ้าย */}
-                            <div className="w-6 sm:w-7 shrink-0 flex flex-col justify-between items-end pr-1.5 pb-6 text-[9px] sm:text-[10px] text-slate-400 tabular-nums select-none">
-                              <span>{fmtNum(chartMax)}</span>
-                              <span>{fmtNum(chartMid)}</span>
-                              <span>0</span>
-                            </div>
-
-                            {/* พื้นที่กราฟ + เส้นอ้างอิง */}
-                            <div className="relative flex-1 min-w-0 flex flex-col">
-                              <div className="relative flex-1">
-                                {/* เส้นตารางแนวนอน */}
-                                <div className="absolute inset-x-0 top-0 bottom-0 pointer-events-none flex flex-col justify-between">
-                                  <div className="border-t border-dashed border-slate-100" />
-                                  <div className="border-t border-dashed border-slate-100" />
-                                  <div className="border-t border-slate-200/80" />
-                                </div>
-
-                                {/* คอลัมน์แท่ง */}
-                                <div className={`relative z-10 h-full grid ${gridColsCls} gap-0.5 sm:gap-1.5 items-end pt-4`}>
-                                  {rows.map((d, idx) => {
-                                    const headVal = d.head || 0;
-                                    const pcqiVal = d.pcqi || 0;
-                                    const headPct = Math.round((headVal / chartMax) * 100);
-                                    const pcqiPct = Math.round((pcqiVal / chartMax) * 100);
-                                    const selected = idx === activeIdx;
-                                    const meta = formatBucket(d.date, idx);
-                                    return (
-                                      <button
-                                        key={d.date || idx}
-                                        type="button"
-                                        onMouseEnter={() => setChartActiveIdx(idx)}
-                                        onFocus={() => setChartActiveIdx(idx)}
-                                        onClick={() => setChartActiveIdx(idx)}
-                                        title={`${meta.detail}: หัวหน้า ${fmtNum(headVal)} ฉบับ · PCQI ${fmtNum(pcqiVal)} ฉบับ`}
-                                        className={`h-full rounded-t-lg px-0.5 flex items-end justify-center gap-0.5 sm:gap-1 transition-colors ${
-                                          selected ? 'bg-slate-100/75' : 'hover:bg-slate-50/80'
-                                        }`}
-                                      >
-                                        <div className="w-2.5 sm:w-3.5 md:w-4 h-full flex flex-col items-center justify-end">
-                                          {headVal > 0 && (
-                                            <span className="text-[9px] sm:text-[10px] font-bold text-amber-700 tabular-nums leading-none mb-0.5">
-                                              {fmtNum(headVal)}
-                                            </span>
-                                          )}
-                                          <div
-                                            className={`w-full rounded-t-[3px] sm:rounded-t-[4px] transition-all duration-300 ${
-                                              headVal > 0 ? 'bg-amber-500' : 'bg-slate-200/80'
-                                            }`}
-                                            style={{
-                                              height: headVal > 0 ? `${headPct}%` : '2px',
-                                              minHeight: headVal > 0 ? '4px' : '2px'
-                                            }}
-                                          />
-                                        </div>
-
-                                        <div className="w-2.5 sm:w-3.5 md:w-4 h-full flex flex-col items-center justify-end">
-                                          {pcqiVal > 0 && (
-                                            <span className="text-[9px] sm:text-[10px] font-bold text-sky-700 tabular-nums leading-none mb-0.5">
-                                              {fmtNum(pcqiVal)}
-                                            </span>
-                                          )}
-                                          <div
-                                            className={`w-full rounded-t-[3px] sm:rounded-t-[4px] transition-all duration-300 ${
-                                              pcqiVal > 0 ? 'bg-sky-500' : 'bg-slate-200/80'
-                                            }`}
-                                            style={{
-                                              height: pcqiVal > 0 ? `${pcqiPct}%` : '2px',
-                                              minHeight: pcqiVal > 0 ? '4px' : '2px'
-                                            }}
-                                          />
-                                        </div>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-
-                              {/* แกน X ช่วงเวลา */}
-                              <div className={`h-6 grid ${gridColsCls} gap-0.5 sm:gap-1.5 items-center pt-1`}>
-                                {rows.map((d, idx) => {
-                                  const meta = formatBucket(d.date, idx);
-                                  const selected = idx === activeIdx;
-                                  return (
-                                    <button
-                                      key={`lbl-${d.date || idx}`}
-                                      type="button"
-                                      onClick={() => setChartActiveIdx(idx)}
-                                      className={`text-center text-[9px] sm:text-[10px] tabular-nums truncate whitespace-nowrap leading-none py-0.5 rounded ${
-                                        selected
-                                          ? 'font-bold text-blue-950'
-                                          : meta.isCurrent
-                                            ? 'font-semibold text-slate-700'
-                                            : 'text-slate-400 hover:text-slate-600'
-                                      }`}
-                                    >
-                                      <span className="sm:hidden">{meta.sm}</span>
-                                      <span className="hidden sm:inline">{meta.full}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          </div>
-
-                          {headSum === 0 && pcqiSum === 0 && (
-                            <p className="text-center text-[11px] text-slate-400 pb-1">
-                              ยังไม่มีเอกสารที่เซ็นในช่วง{scopeLabel}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* แถบสรุปช่วงที่เลือก + ทางลัดเข้าหน้ารายวัน */}
-                    <div className="shrink-0 px-3.5 py-2 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between gap-2 text-[11px]">
-                      <div className="min-w-0 flex items-center gap-1.5 text-slate-600 truncate tabular-nums">
-                        <span className="font-semibold text-slate-800 shrink-0">{activeMeta.detail}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">
-                          หัวหน้า <strong className="text-amber-800">{fmtNum(activeItem?.head ?? 0)}</strong> · PCQI <strong className="text-sky-800">{fmtNum(activeItem?.pcqi ?? 0)}</strong> ฉบับ
-                        </span>
                       </div>
-                      {activeItem?.date && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (chartPeriod === 'day') {
-                              selectDailyDate(activeItem.date);
-                            } else if (chartPeriod === 'month') {
-                              setDailyYear(activeItem.date.slice(0, 4));
-                              setDailyMonth(activeItem.date.slice(5, 7));
-                              loadDaily(dailyDate);
-                            } else {
-                              setDailyYear(activeItem.date);
-                              setDailyMonth('');
-                              loadDaily(dailyDate);
-                            }
-                            setTab('daily');
-                          }}
-                          className="shrink-0 text-[11px] font-semibold text-blue-900 hover:text-blue-950 hover:underline whitespace-nowrap"
-                        >
-                          ดูรายวัน ›
-                        </button>
-                      )}
-                    </div>
+                    ) : (
+                      <div className="flex-1 flex flex-col justify-between">
+                        {/* ส่วนหลัก: กราฟโดนัทอนุมัติครบ + เปรียบเทียบหัวหน้า vs PCQI แบบกระชับ */}
+                        <div className="px-3 py-2.5 sm:px-3.5 sm:py-3 flex flex-col sm:flex-row items-center gap-3 sm:gap-4 flex-1">
+                          {/* Clickable Donut chart */}
+                          <button
+                            type="button"
+                            onClick={() => { changeStatus('completed'); setTab('docs'); }}
+                            title="ดูเอกสารที่อนุมัติครบแล้ว"
+                            className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-center justify-center rounded-full hover:scale-[1.02] transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                          >
+                            <svg className="w-full h-full -rotate-90" viewBox="0 0 112 112" role="img" aria-label={`สัดส่วนเอกสารทั้งหมด อนุมัติครบ ${completedPct} เปอร์เซ็นต์`}>
+                              <circle
+                                cx="56"
+                                cy="56"
+                                r={radius}
+                                fill="none"
+                                stroke="#f1f5f9"
+                                strokeWidth={stroke}
+                              />
+                              {arcs.map(arc => (
+                                <circle
+                                  key={arc.id}
+                                  cx="56"
+                                  cy="56"
+                                  r={radius}
+                                  fill="none"
+                                  stroke={arc.color}
+                                  strokeWidth={stroke}
+                                  strokeDasharray={`${Math.max(0, arc.length - (arcs.length > 1 ? 2 : 0))} ${circumference}`}
+                                  strokeDashoffset={-arc.offset}
+                                  strokeLinecap={arcs.length === 1 ? 'round' : 'butt'}
+                                  className="transition-all duration-500 ease-out"
+                                >
+                                  <title>{`${arc.label} (${arc.hint}): ${fmtNum(arc.count)} ฉบับ (${fmtPct(arc.count, segSum)})`}</title>
+                                </circle>
+                              ))}
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                              <span className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums leading-none">
+                                {completedPctLabel}
+                              </span>
+                              <span className="text-[9px] font-semibold text-emerald-700 mt-0.5">อนุมัติครบ</span>
+                              <span className="text-[8.5px] text-slate-400 tabular-nums leading-none mt-0.5">
+                                {fmtNum(completed)} / {fmtNum(totalDocs)}
+                              </span>
+                            </div>
+                          </button>
+
+                          {/* 2 แถบเปรียบเทียบ: หัวหน้า vs PCQI (แสดงครบในแถวเดียว) */}
+                          <div className="flex-1 w-full min-w-0 space-y-1.5">
+                            {comparisonRows.map(row => {
+                              const barWidth = row.done > 0 ? Math.max(3, Math.min(100, (row.done / row.denom) * 100)) : 0;
+                              return (
+                                <button
+                                  key={row.id}
+                                  type="button"
+                                  onClick={row.onClick}
+                                  className={`w-full text-left px-2.5 py-2 rounded-xl transition-colors ${row.rowCls}`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[11px] leading-tight whitespace-nowrap">
+                                    <span className="inline-flex items-center gap-1.5 shrink-0">
+                                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${row.dotCls}`} aria-hidden="true" />
+                                      <span className="font-bold text-slate-800">{row.label}</span>
+                                      {row.meta && (
+                                        <span className="text-[10px] font-medium text-slate-500 tabular-nums">
+                                          · {row.meta}
+                                        </span>
+                                      )}
+                                      {row.isMyTurn && (
+                                        <span
+                                          title="ส่วนที่รอคุณดำเนินการ"
+                                          aria-label="ส่วนที่รอคุณดำเนินการ"
+                                          className={`shrink-0 w-4 h-4 rounded inline-grid place-items-center ${row.turnCls}`}
+                                        >
+                                          <svg className="w-2.5 h-2.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                            <path fillRule="evenodd" d="M10.868 2.884c-.321-.772-1.415-.772-1.736 0l-1.83 4.401-4.753.381c-.833.067-1.171 1.107-.536 1.651l3.62 3.102-1.106 4.637c-.194.813.691 1.456 1.405 1.02L10 15.591l4.069 2.485c.713.436 1.598-.207 1.404-1.02l-1.106-4.637 3.62-3.102c.635-.544.297-1.584-.536-1.65l-4.752-.382-1.831-4.401Z" clipRule="evenodd" />
+                                          </svg>
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className="shrink-0 inline-flex items-center gap-1 tabular-nums">
+                                      <span className="text-[10px] font-semibold text-slate-500">
+                                        <strong className={`text-[11px] font-bold ${row.numCls}`}>{fmtNum(row.done)}</strong>
+                                        <span> / {fmtNum(row.total)}</span>
+                                      </span>
+                                      <span className={`rounded border px-1 py-px text-[9.5px] font-bold leading-tight ${row.badgeCls}`}>
+                                        {row.pctLabel}
+                                      </span>
+                                    </span>
+                                  </div>
+                                  <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-500 ease-out ${row.barCls}`}
+                                      style={{ width: `${barWidth}%` }}
+                                    />
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* แถวล่างกระชับ: ยังไม่เริ่มเซ็น / ไม่อนุมัติ */}
+                        <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/45">
+                          {secondaryStates.map(st => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={st.onClick}
+                              className={`px-3 py-1.5 text-left transition-colors flex items-center justify-between gap-2 whitespace-nowrap ${st.hoverCls}`}
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${st.dotCls}`} aria-hidden="true" />
+                                <span className="text-[10.5px] font-semibold text-slate-700">{st.label}</span>
+                              </span>
+                              <span className="shrink-0 inline-flex items-baseline gap-1 tabular-nums">
+                                <strong className={`text-xs font-bold ${st.numCls}`}>{fmtNum(st.count)}</strong>
+                                <span className="text-[9.5px] text-slate-400">{st.pctLabel}</span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </section>
                 );
               })()}
 
               {/* ประวัติการเซ็นล่าสุด */}
-              <section className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
-                <div className="shrink-0 px-3.5 h-9 sm:h-10 border-b border-slate-100 flex items-center justify-between gap-2">
-                  <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">การเซ็นล่าสุด</h3>
-                  <span className="shrink-0 text-[10px] sm:text-[11px] text-slate-400 whitespace-nowrap">
-                    เฉพาะของคุณ
-                  </span>
-                </div>
+              {(() => {
+                const rawRecent = Array.isArray(dash?.recent) ? dash.recent : [];
+                const seenIds = new Set<string>();
+                const recentItems = rawRecent.filter((r: any) => {
+                  const key = String(r?.file_id || '');
+                  if (!key || seenIds.has(key)) return false;
+                  seenIds.add(key);
+                  return true;
+                });
 
-                <div className="max-h-[270px] lg:max-h-[305px] overflow-y-auto thin-scroll divide-y divide-slate-100 flex-1">
-                  {dashLoading && !dash ? (
-                    <div className="divide-y divide-slate-100">
-                      {Array.from({ length: 5 }, (_, i) => (
-                        <div key={i} className="px-3.5 py-2.5 flex items-center gap-2.5 animate-pulse">
-                          <div className="w-7 h-7 rounded-lg bg-slate-100 shrink-0" />
-                          <div className="flex-1 space-y-1.5">
-                            <div className="h-3 rounded bg-slate-100" style={{ width: `${55 + (i % 3) * 14}%` }} />
-                            <div className="h-2.5 rounded bg-slate-100" style={{ width: '40%' }} />
-                          </div>
-                        </div>
-                      ))}
+                return (
+                  <section className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
+                    <div className="shrink-0 px-3.5 h-9 sm:h-10 border-b border-slate-100 flex items-center justify-between gap-2">
+                      <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">การเซ็นล่าสุด</h3>
+                      {recentItems.length > 0 && (
+                        <span className="shrink-0 inline-flex items-center rounded-lg bg-slate-100 border border-slate-200/70 px-2 h-6 text-[10px] sm:text-[11px] font-semibold text-slate-600 tabular-nums whitespace-nowrap">
+                          {fmtNum(recentItems.length)} ฉบับ
+                        </span>
+                      )}
                     </div>
-                  ) : dash?.recent?.length ? dash.recent.map((r, i) => {
-                    const pagesList = Array.isArray(r.pages) && r.pages.length ? r.pages : [r.page];
-                    const pagesText = pagesList.length > 3
-                      ? `${pagesList.length} หน้า`
-                      : `หน้า ${pagesList.join(', ')}`;
-                    const statusText = r.doc_status === 'completed'
-                      ? { label: 'อนุมัติครบ', cls: 'text-emerald-700' }
-                      : r.doc_status === 'rejected'
-                        ? { label: 'ไม่อนุมัติ', cls: 'text-rose-600' }
-                        : { label: 'รอเซ็นต่อ', cls: 'text-amber-700' };
-                    return (
-                      <button
-                        key={`${r.file_id}-${r.role}-${r.signed_at}-${i}`}
-                        type="button"
-                        onClick={() => {
-                          setDailyStatusFilter('all');
-                          setDailyQuery(r.file_name || '');
-                          if (r.doc_date) selectDailyDate(r.doc_date);
-                          else loadDaily(dailyDate);
-                          setTab('daily');
-                        }}
-                        className="w-full text-left px-3 sm:px-3.5 py-2 hover:bg-blue-50/50 active:bg-blue-100/50 flex items-center justify-between gap-2.5 transition-colors"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 text-[9px] font-bold tracking-tight shrink-0">
-                            PDF
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-slate-800 truncate leading-snug" title={r.file_name || r.name}>
-                              {r.file_name || r.name}
-                            </p>
-                            <p className="text-[10px] text-slate-500 leading-tight mt-0.5 truncate flex items-center gap-1">
-                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                r.role === 'HEAD' ? 'bg-amber-500' : 'bg-sky-500'
-                              }`} aria-hidden="true" />
-                              <span className="truncate">
-                                {ROLES[r.role] || r.role} · {pagesText}{r.folder_path ? ` · ${r.folder_path}` : ''}
-                              </span>
-                            </p>
-                          </div>
+
+                    <div className="max-h-[290px] lg:max-h-[330px] overflow-y-auto thin-scroll divide-y divide-slate-100 flex-1">
+                      {dashLoading && !dash ? (
+                        <div className="divide-y divide-slate-100">
+                          {Array.from({ length: 5 }, (_, i) => (
+                            <div key={i} className="px-3.5 py-2 flex items-center gap-2.5 animate-pulse">
+                              <div className="w-7 h-7 rounded-lg bg-slate-100 shrink-0" />
+                              <div className="flex-1 space-y-1.5">
+                                <div className="h-3 rounded bg-slate-100" style={{ width: `${55 + (i % 3) * 14}%` }} />
+                                <div className="h-2 rounded bg-slate-100" style={{ width: '36%' }} />
+                              </div>
+                              <div className="h-2.5 w-12 rounded bg-slate-100 shrink-0" />
+                            </div>
+                          ))}
                         </div>
-                        <div className="shrink-0 text-right tabular-nums">
-                          <p className={`text-[10px] font-semibold leading-tight ${statusText.cls}`}>
-                            {statusText.label}
-                          </p>
-                          <p className="text-[10px] text-slate-400 leading-tight mt-0.5 whitespace-nowrap">
-                            {new Date(r.signed_at).toLocaleString('th-TH', {
-                              day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
-                            })}
-                          </p>
+                      ) : recentItems.length ? recentItems.map((r: any) => {
+                        const displayName = String(r.file_name || r.name || 'เอกสาร').replace(/\.pdf$/i, '');
+                        const pagesList = Array.isArray(r.pages) && r.pages.length ? r.pages : [r.page];
+                        const pagesText = pagesList.length > 3
+                          ? `${pagesList.length} หน้า`
+                          : `หน้า ${pagesList.join(', ')}`;
+                        const fullPath = r.folder_path
+                          ? String(r.folder_path).split('/').map(s => s.trim()).filter(Boolean).join(' / ')
+                          : '';
+                        const isDone = r.doc_status === 'completed';
+                        const isRej = r.doc_status === 'rejected';
+                        const statusMeta = isDone
+                          ? { label: 'อนุมัติครบ', textCls: 'text-emerald-700', boxCls: 'bg-emerald-50 text-emerald-600 border-emerald-200/70' }
+                          : isRej
+                            ? { label: 'ไม่อนุมัติ', textCls: 'text-rose-600', boxCls: 'bg-rose-50 text-rose-600 border-rose-200/70' }
+                            : { label: 'รอเซ็นต่อ', textCls: 'text-amber-700', boxCls: 'bg-amber-50 text-amber-600 border-amber-200/70' };
+                        return (
+                          <button
+                            key={r.file_id}
+                            type="button"
+                            onClick={() => {
+                              setDailyStatusFilter('all');
+                              setDailyQuery(r.file_name || '');
+                              if (r.doc_date) selectDailyDate(r.doc_date);
+                              else loadDaily(dailyDate);
+                              setTab('daily');
+                            }}
+                            title={fullPath ? `${r.file_name} (${fullPath})` : r.file_name}
+                            className="group w-full text-left px-3 sm:px-3.5 py-2.5 hover:bg-slate-50/90 active:bg-slate-100/80 flex items-start gap-2.5 transition-colors"
+                          >
+                            <span className={`mt-0.5 inline-flex items-center justify-center w-7 h-7 rounded-lg border shrink-0 ${statusMeta.boxCls}`} aria-hidden="true">
+                              {isDone ? (
+                                <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
+                                  <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" />
+                                </svg>
+                              ) : isRej ? (
+                                <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
+                                  <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" />
+                                </svg>
+                              ) : (
+                                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                                  <circle cx="12" cy="12" r="8.5" />
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 7.5v4.5l3 1.8" />
+                                </svg>
+                              )}
+                            </span>
+
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="min-w-0 flex-1 text-[12px] font-semibold text-slate-800 group-hover:text-blue-950 truncate leading-snug">
+                                  {displayName}
+                                </p>
+                                <div className="shrink-0 flex items-center gap-0.5 text-right tabular-nums">
+                                  <span className="text-[10px] text-slate-400 whitespace-nowrap leading-snug">
+                                    {formatRecentTime(r.signed_at)}
+                                  </span>
+                                  <svg className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-800 group-hover:translate-x-0.5 transition-all shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                    <path fillRule="evenodd" d="M7.22 4.22a.75.75 0 0 1 1.06 0l5.25 5.25a.75.75 0 0 1 0 1.06l-5.25 5.25a.75.75 0 0 1-1.06-1.06L11.94 10 7.22 5.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                                  </svg>
+                                </div>
+                              </div>
+                              <p className="text-[10px] leading-tight flex items-center gap-1 text-slate-400">
+                                <span className={`font-semibold shrink-0 ${statusMeta.textCls}`}>{statusMeta.label}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="shrink-0 tabular-nums">{pagesText}</span>
+                              </p>
+                              {fullPath && (
+                                <p className="text-[10px] text-slate-400 leading-snug break-words flex items-start gap-1 pt-0.5">
+                                  <svg className="w-3 h-3 mt-px shrink-0 text-amber-400" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path d="M2.25 6.75A2.25 2.25 0 0 1 4.5 4.5h4.379a2.25 2.25 0 0 1 1.59.659l1.06 1.06a.75.75 0 0 0 .531.22H19.5a2.25 2.25 0 0 1 2.25 2.25v9A2.25 2.25 0 0 1 19.5 19.94h-15a2.25 2.25 0 0 1-2.25-2.25v-10.94Z" />
+                                  </svg>
+                                  <span className="min-w-0 flex-1">{fullPath}</span>
+                                </p>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      }) : (
+                        <div className="h-full min-h-[180px] p-6 flex flex-col items-center justify-center text-center gap-1">
+                          <p className="text-xs font-medium text-slate-500">ยังไม่มีประวัติการเซ็น</p>
+                          <p className="text-[11px] text-slate-400">เมื่อเซ็นเอกสารแล้ว รายการล่าสุดจะแสดงที่นี่</p>
                         </div>
-                      </button>
-                    );
-                  }) : (
-                    <div className="p-6 text-center text-xs text-slate-400">
-                      ยังไม่มีประวัติการเซ็น
+                      )}
                     </div>
-                  )}
-                </div>
-              </section>
+                  </section>
+                );
+              })()}
             </div>
           </div>
 
@@ -1842,6 +2633,8 @@ export default function Page() {
             onImportFiles={importLocalPdfs}
             onRemoveFile={removeBatchItem}
             onPickDrive={() => { setSelectMode(true); setTab('docs'); }}
+            onPullPending={pullPendingDocs}
+            pullingPending={pullingPending}
             onClearFiles={() => { setSelectedBatch([]); setFocusFileId(null); }}
             onClose={m => {
               setSelectedBatch([]);
@@ -1970,75 +2763,68 @@ export default function Page() {
 
         const renderDailyFileRow = f => {
           const uniqueRoles = [...new Set(f.roles || [])];
+          const hasHead = uniqueRoles.includes('HEAD');
+          const hasPcqi = uniqueRoles.includes('PCQI');
           const signable = isSignableDaily(f);
           const checked = selectedIdSet.has(f.id);
+          const displayName = String(f.name || 'เอกสาร').replace(/\.pdf$/i, '');
+
           return (
             <button
               key={f.id}
               type="button"
               onClick={() => (dailySelectMode && signable ? toggleBatchFile(f) : handleFileClick(f))}
-              className={`w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center gap-2.5 transition-colors ${
+              className={`group w-full text-left px-2.5 py-1 min-h-[32px] flex items-center gap-1.5 transition-colors ${
                 checked
-                  ? 'bg-blue-50/90 ring-1 ring-inset ring-blue-300'
+                  ? 'bg-blue-50/75 shadow-[inset_3px_0_0_#1e3a8a]'
                   : dailySelectMode && !signable
-                    ? 'opacity-55 hover:bg-slate-50'
-                    : 'hover:bg-blue-50/60 active:bg-blue-100/70'
+                    ? 'opacity-50 hover:bg-slate-50/60'
+                    : 'hover:bg-slate-50/90 active:bg-slate-100/70'
               }`}
             >
               {dailySelectMode && (
                 signable ? (
-                  <input
-                    type="checkbox"
-                    readOnly
-                    checked={checked}
-                    aria-label={`เลือก ${f.name}`}
-                    className="accent-blue-900 w-4 h-4 shrink-0 pointer-events-none"
-                  />
+                  <SelectBox checked={checked} />
                 ) : (
-                  <span className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
                 )
               )}
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 text-[9px] font-bold tracking-tight shrink-0">
+
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-[5px] bg-rose-50/90 text-rose-600 border border-rose-100/90 text-[7px] font-bold tracking-tight shrink-0 select-none">
                 PDF
               </span>
-              <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-medium text-slate-800 truncate leading-snug" title={f.name}>{f.name}</p>
-                  {dailyGroupBy !== 'folder' && f.folderPath && (
-                    <p className="text-[10px] text-slate-400 truncate leading-tight" title={f.folderPath}>{f.folderPath}</p>
-                  )}
-                </div>
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 shrink-0">
-                  {!dailySelectMode && checked && (
-                    <span className="inline-flex items-center rounded-md bg-blue-900 px-1.5 py-0.5 text-[10px] font-semibold text-white whitespace-nowrap">
-                      เลือกแล้ว
-                    </span>
-                  )}
-                  {f.status === 'rejected' ? (
-                    <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 whitespace-nowrap">
-                      ไม่อนุมัติ
-                    </span>
-                  ) : f.status === 'completed' ? (
-                    <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 whitespace-nowrap">
-                      อนุมัติครบ
-                    </span>
-                  ) : (
-                    <>
-                      {!uniqueRoles.includes('HEAD') && (
-                        <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 whitespace-nowrap">
-                          รอหัวหน้า
-                        </span>
-                      )}
-                      {!uniqueRoles.includes('PCQI') && (
-                        <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800 whitespace-nowrap">
-                          รอ PCQI
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
+
+              <div className="flex-1 min-w-0">
+                <p className="text-[11px] sm:text-xs font-medium text-slate-800 group-hover:text-blue-950 truncate leading-snug" title={f.name}>
+                  {displayName}
+                </p>
+                {dailyGroupBy !== 'folder' && f.folderPath && (
+                  <p className="text-[9.5px] text-slate-400 truncate leading-tight" title={f.folderPath}>{f.folderPath}</p>
+                )}
               </div>
-              {!dailySelectMode && <ChevronRight />}
+
+              <div className="shrink-0 flex items-center gap-1.5">
+                {!dailySelectMode && checked && (
+                  <span className="inline-flex items-center gap-0.5 rounded-md bg-blue-900 px-1.5 py-0.5 text-[9.5px] font-semibold text-white whitespace-nowrap leading-none">
+                    <svg className="w-2.5 h-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span>เลือก</span>
+                  </span>
+                )}
+                <FileStatusChips
+                  isRejected={f.status === 'rejected'}
+                  isCompleted={f.status === 'completed'}
+                  hasHead={hasHead}
+                  hasPcqi={hasPcqi}
+                  userRole={user.role}
+                />
+                {!dailySelectMode && (
+                  <svg className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-800 group-hover:translate-x-0.5 transition-all shrink-0 hidden sm:block" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path fillRule="evenodd" d="M7.22 4.22a.75.75 0 0 1 1.06 0l5.25 5.25a.75.75 0 0 1 0 1.06l-5.25 5.25a.75.75 0 0 1-1.06-1.06L11.94 10 7.22 5.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                  </svg>
+                )}
+              </div>
             </button>
           );
         };
@@ -2064,7 +2850,7 @@ export default function Page() {
         };
 
         return (
-          <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col overflow-hidden">
+          <main className="flex-1 min-h-0 w-full px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 flex flex-col overflow-hidden">
             {/* การ์ดเดียวรวมทุกส่วนของหน้ารายวัน: แถบวันที่ + แผงตัวกรอง (เปิดจากแถบบน) + แถบวัน (คอม) + รายการเอกสาร */}
             <section className="flex-1 min-h-0 rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
               {/* ส่วนหัวรวม: แถบวันที่ 1 แถวคงที่ + แผงตัวกรอง (รูปแบบเดียวกับหน้าเอกสาร) */}
@@ -2361,47 +3147,57 @@ export default function Page() {
                 <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
 
                 {(dailySelectMode || selectedBatch.length > 0) && (
-                  <div className="shrink-0 flex items-center gap-2 px-2.5 sm:px-3 h-10 border-b border-blue-100 bg-blue-50/55">
+                  <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-3 h-9 border-b border-blue-200/60 bg-blue-50/45">
                     {dailySelectMode ? (
-                      <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto thin-scroll">
-                        <span className="text-[11px] font-medium text-slate-500 shrink-0 mr-0.5">เลือก:</span>
-                        {[5, 10, 20].map(n => (
+                      <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto thin-scroll">
+                        <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-blue-900 shrink-0">
+                          <CheckSquareSolidIcon className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">เลือก:</span>
+                        </span>
+                        <div className="inline-flex items-center p-0.5 rounded-lg bg-white border border-slate-200/90 shadow-2xs gap-0.5 shrink-0">
+                          {[5, 10, 20].map(n => (
+                            <button
+                              key={n}
+                              type="button"
+                              disabled={signableVisibleItems.length === 0}
+                              onClick={() => selectFirstN(signableVisibleItems, n)}
+                              title={`เลือก ${n} ไฟล์แรก`}
+                              className="h-[22px] min-w-[24px] px-1.5 rounded-[5px] text-[10px] font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-950 tabular-nums disabled:opacity-35 transition-colors"
+                            >
+                              {n}
+                            </button>
+                          ))}
+                          <span className="w-px h-3 bg-slate-200/90 mx-0.5" aria-hidden="true" />
                           <button
-                            key={n}
                             type="button"
                             disabled={signableVisibleItems.length === 0}
-                            onClick={() => selectFirstN(signableVisibleItems, n)}
-                            className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors shrink-0"
+                            onClick={() => selectFirstN(signableVisibleItems, signableVisibleItems.length)}
+                            title={`เลือกทั้งหมด ${fmtNum(signableVisibleItems.length)} ไฟล์`}
+                            className="h-[22px] px-2 rounded-[5px] text-[10px] font-semibold text-blue-900 hover:bg-blue-50 tabular-nums whitespace-nowrap disabled:opacity-35 transition-colors"
                           >
-                            {n}
+                            ทั้งหมด
                           </button>
-                        ))}
-                        <button
-                          type="button"
-                          disabled={signableVisibleItems.length === 0}
-                          onClick={() => selectFirstN(signableVisibleItems, signableVisibleItems.length)}
-                          className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
-                        >
-                          ทั้งหมด ({fmtNum(signableVisibleItems.length)})
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!selectedBatch.length}
-                          onClick={() => setSelectedBatch([])}
-                          className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-500 disabled:opacity-35 whitespace-nowrap transition-colors"
-                        >
-                          ล้าง
-                        </button>
+                        </div>
+                        {selectedBatch.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBatch([])}
+                            className="shrink-0 h-6 px-1.5 rounded-md text-[10px] font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50/90 whitespace-nowrap transition-colors"
+                          >
+                            ล้าง
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <div className="flex-1 min-w-0 flex items-center gap-1.5">
-                        <span className="text-[11px] font-medium text-blue-950 truncate tabular-nums">
-                          เลือกไว้ {fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)} ไฟล์
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-950 truncate tabular-nums">
+                          <CheckSquareSolidIcon className="w-3.5 h-3.5 text-blue-900" />
+                          <span>เลือกไว้ {fmtNum(selectedBatch.length)} ไฟล์</span>
                         </span>
                         <button
                           type="button"
                           onClick={() => setSelectedBatch([])}
-                          className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-500 whitespace-nowrap transition-colors"
+                          className="shrink-0 h-6 px-1.5 rounded-md text-[10px] font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50/90 whitespace-nowrap transition-colors"
                         >
                           ล้าง
                         </button>
@@ -2415,10 +3211,13 @@ export default function Page() {
                         setSelectMode(false);
                         setTab('batch');
                       }}
-                      className="shrink-0 w-[86px] sm:w-[116px] inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white h-7 text-[11px] font-semibold disabled:opacity-40 shadow-sm whitespace-nowrap tabular-nums transition-colors"
+                      title={`ไปหน้าเซ็นเอกสาร (${fmtNum(selectedBatch.length)}/${fmtNum(MAX_BATCH)} ไฟล์)`}
+                      className="shrink-0 h-[26px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-[11px] font-semibold disabled:opacity-40 shadow-2xs whitespace-nowrap tabular-nums transition-all"
                     >
-                      <span className="sm:hidden">เซ็น ({fmtNum(selectedBatch.length)})</span>
-                      <span className="hidden sm:inline">เซ็น ({fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)})</span>
+                      <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
+                      </svg>
+                      <span>{selectedBatch.length > 0 ? `เซ็น (${fmtNum(selectedBatch.length)})` : 'เซ็น'}</span>
                     </button>
                   </div>
                 )}
@@ -2502,19 +3301,19 @@ export default function Page() {
                               <div className="flex-1 min-w-0 flex items-center gap-2">
                                 {dailySelectMode && (
                                   groupSignable.length > 0 ? (
-                                    <input
-                                      type="checkbox"
-                                      checked={groupAllSelected}
-                                      ref={el => {
-                                        if (el) el.indeterminate = groupSomeSelected;
-                                      }}
-                                      onChange={() => toggleDailyGroupFiles(groupSignable)}
-                                      title={groupAllSelected ? `ยกเลิกทั้งกลุ่ม ${g.label}` : `เลือกทั้งกลุ่ม ${g.label} (${fmtNum(groupSignable.length)} ไฟล์)`}
+                                    <button
+                                      type="button"
+                                      role="checkbox"
+                                      aria-checked={groupAllSelected ? true : groupSomeSelected ? 'mixed' : false}
                                       aria-label={`เลือกทั้งกลุ่ม ${g.label}`}
-                                      className="accent-blue-900 w-4 h-4 shrink-0 cursor-pointer"
-                                    />
+                                      title={groupAllSelected ? `ยกเลิกทั้งกลุ่ม ${g.label}` : `เลือกทั้งกลุ่ม ${g.label} (${fmtNum(groupSignable.length)} ไฟล์)`}
+                                      onClick={() => toggleDailyGroupFiles(groupSignable)}
+                                      className="group inline-flex items-center justify-center shrink-0 rounded-[5px] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-700/40"
+                                    >
+                                      <SelectBox checked={groupAllSelected} indeterminate={groupSomeSelected} />
+                                    </button>
                                   ) : (
-                                    <span className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    <span className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
                                   )
                                 )}
                                 <button
@@ -2587,8 +3386,8 @@ export default function Page() {
         const isErrMsg = profileMsg.includes('ไม่') || profileMsg.includes('เต็ม');
 
         return (
-          <main className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3 overflow-y-auto thin-scroll">
-            <div className="w-full max-w-4xl mx-auto space-y-2.5 sm:space-y-3">
+          <main className="flex-1 min-h-0 w-full px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 overflow-y-auto thin-scroll">
+            <div className="w-full space-y-2.5 sm:space-y-3">
               {/* แถบข้อมูลบัญชี + ปุ่มออกจากระบบ (แถวเดียวกระชับ) */}
               <section className="rounded-2xl bg-blue-950 text-white shadow-md shadow-blue-950/10 px-3.5 py-2.5 sm:px-5 sm:py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -2717,14 +3516,15 @@ export default function Page() {
                       <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">ลายเซ็น</h3>
                     </div>
                     <span className="text-[11px] font-semibold text-slate-500 tabular-nums shrink-0">
-                      {savedSigs.length}/3
+                      {countUserSigs(savedSigs)}/3
                     </span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 flex-1">
                     {[0, 1, 2].map(idx => {
                       const item = savedSigs[idx];
-                      const isPrimary = idx === 0;
+                      const primarySigIdx = getPrimarySigIdx(user, savedSigs);
+                      const isPrimary = Boolean(item) && idx === primarySigIdx;
                       return item ? (
                         <div
                           key={idx}
@@ -2736,13 +3536,13 @@ export default function Page() {
                         >
                           <div className="w-full flex items-center justify-between gap-1 shrink-0">
                             <span
-                              className={`text-[9px] font-bold px-1.5 rounded leading-[15px] ${
+                              className={`text-[9px] font-bold px-1.5 rounded leading-[15px] whitespace-nowrap ${
                                 isPrimary
                                   ? 'bg-blue-900 text-white'
                                   : 'bg-white border border-slate-200 text-slate-500'
                               }`}
                             >
-                              {isPrimary ? 'หลัก' : `#${idx + 1}`}
+                              {isPrimary ? `#${idx + 1} · หลัก` : `#${idx + 1}`}
                             </span>
                             <button
                               type="button"
@@ -2776,17 +3576,229 @@ export default function Page() {
                         <button
                           key={idx}
                           type="button"
-                          onClick={() => setProfilePadOpen(true)}
+                          onClick={() => {
+                            setProfilePadSlot(idx);
+                            setProfilePadOpen(true);
+                          }}
                           className="min-h-[100px] sm:min-h-[120px] rounded-xl border border-dashed border-slate-300 bg-slate-50/40 hover:bg-blue-50/50 hover:border-blue-300 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-blue-900 transition-colors"
                         >
                           <span className="text-lg leading-none font-light">+</span>
-                          <span className="text-[10px] font-medium">เพิ่ม</span>
+                          <span className="text-[10px] font-medium">เพิ่ม #{idx + 1}</span>
                         </button>
                       );
                     })}
                   </div>
                 </section>
               </div>
+
+              {/* การจัดการโฟลเดอร์ (ส่วนกลาง): กระชับ ไม่ให้กางจนกว่าจะปลดล็อคแอดมิน */}
+              <section className="rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden">
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  {adminToken ? (
+                    <button
+                      type="button"
+                      aria-expanded={folderSectionOpen}
+                      onClick={() => setFolderSectionOpen(v => !v)}
+                      className="flex-1 min-w-0 flex items-center gap-2.5 text-left group"
+                    >
+                      <span className="w-7 h-7 rounded-lg grid place-items-center shrink-0 bg-emerald-50 text-emerald-700">
+                        <LockIcon className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">การจัดการโฟลเดอร์</h3>
+                          <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-px text-[9.5px] font-semibold text-emerald-700 whitespace-nowrap">
+                            แอดมิน
+                          </span>
+                          <svg
+                            className={`w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 transition-transform duration-200 shrink-0 ${folderSectionOpen ? 'rotate-180' : ''}`}
+                            viewBox="0 0 20 20"
+                            fill="currentColor"
+                            aria-hidden="true"
+                          >
+                            <path fillRule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                          </svg>
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate tabular-nums">
+                          {lockedFolder ? `ล็อค: ${lockedFolder.name}` : 'ไม่ได้ล็อค'}
+                          {' · '}
+                          {hiddenFolders.length > 0 ? `ซ่อน ${fmtNum(hiddenFolders.length)} โฟลเดอร์` : 'แสดงทั้งหมด'}
+                        </p>
+                      </div>
+                    </button>
+                  ) : (
+                    <div className="flex-1 min-w-0 flex items-center gap-2.5">
+                      <span className="w-7 h-7 rounded-lg grid place-items-center shrink-0 bg-slate-100 text-blue-900">
+                        <LockIcon className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">การจัดการโฟลเดอร์</h3>
+                        <p className="text-[11px] text-slate-500 truncate tabular-nums">
+                          {lockedFolder ? `ล็อค: ${lockedFolder.name}` : 'ไม่ได้ล็อค'}
+                          {' · '}
+                          {hiddenFolders.length > 0 ? `ซ่อน ${fmtNum(hiddenFolders.length)} โฟลเดอร์` : 'แสดงทั้งหมด'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="shrink-0 flex items-center gap-1.5">
+                    {adminToken && (
+                      <button
+                        type="button"
+                        onClick={lockAdminSession}
+                        className="h-8 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium whitespace-nowrap transition-colors"
+                      >
+                        ล็อกสิทธิ์
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={folderPrefsSaving}
+                      onClick={openFolderPicker}
+                      className="h-8 px-3 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs disabled:opacity-50 whitespace-nowrap transition-colors"
+                    >
+                      {adminToken ? (
+                        <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M2.25 6.75A2.25 2.25 0 0 1 4.5 4.5h4.379a2.25 2.25 0 0 1 1.59.659l1.06 1.06a.75.75 0 0 0 .531.22H19.5a2.25 2.25 0 0 1 2.25 2.25v9A2.25 2.25 0 0 1 19.5 19.94h-15a2.25 2.25 0 0 1-2.25-2.25v-10.94Z" />
+                        </svg>
+                      ) : (
+                        <LockIcon className="w-3.5 h-3.5" />
+                      )}
+                      <span>{adminToken ? 'จัดการ' : 'ปลดล็อค'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {folderPrefsMsg && (
+                  <p role="status" className={`px-3.5 pb-2 text-[11px] font-medium ${folderPrefsMsg.includes('ไม่') ? 'text-rose-600' : 'text-emerald-700'}`}>
+                    {folderPrefsMsg}
+                  </p>
+                )}
+
+                {adminToken && folderSectionOpen && (
+                  <div className="border-t border-slate-100 bg-slate-50/45 divide-y divide-slate-100">
+                    {/* แถวล็อคโฟลเดอร์ */}
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <LockIcon className="w-3.5 h-3.5 text-blue-900 shrink-0" />
+                        <div className="min-w-0">
+                          <span className="text-[11.5px] font-semibold text-slate-800 block truncate">
+                            {lockedFolder ? `ล็อคเริ่มต้น: ${lockedFolder.name}` : 'ยังไม่ได้ล็อคโฟลเดอร์เริ่มต้น'}
+                          </span>
+                          {lockedFolder?.path && lockedFolder.path !== lockedFolder.name && (
+                            <span className="text-[10px] text-slate-400 block truncate">{lockedFolder.path}</span>
+                          )}
+                        </div>
+                      </div>
+                      {lockedFolder ? (
+                        <button
+                          type="button"
+                          disabled={folderPrefsSaving}
+                          onClick={() => requireAdminThen(t => persistFolderPrefs(null, hiddenFolders, 'ปลดล็อคโฟลเดอร์ส่วนกลางแล้ว', t))}
+                          className="shrink-0 h-7 px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold whitespace-nowrap disabled:opacity-50 transition-colors"
+                        >
+                          ปลดล็อค
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={openFolderPicker}
+                          className="shrink-0 h-7 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-blue-900 text-[11px] font-semibold whitespace-nowrap transition-colors"
+                        >
+                          ตั้งค่า
+                        </button>
+                      )}
+                    </div>
+
+                    {/* แถวโฟลเดอร์ที่ซ่อน */}
+                    <div className="px-3.5 py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-800">
+                          <EyeOffIcon className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                          <span>โฟลเดอร์ที่ซ่อน ({fmtNum(hiddenFolders.length)})</span>
+                        </span>
+                        {hiddenFolders.length > 0 ? (
+                          folderPickerClearConfirm ? (
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setFolderPickerClearConfirm(false)}
+                                className="text-[10px] font-medium text-slate-500 hover:text-slate-800 px-1.5 py-0.5 rounded"
+                              >
+                                ยกเลิก
+                              </button>
+                              <button
+                                type="button"
+                                disabled={folderPrefsSaving}
+                                onClick={() => {
+                                  setFolderPickerClearConfirm(false);
+                                  requireAdminThen(t => persistFolderPrefs(lockedFolder, [], 'แสดงโฟลเดอร์ที่ซ่อนทั้งหมดแล้ว', t));
+                                }}
+                                className="text-[10px] font-semibold text-white bg-rose-600 hover:bg-rose-700 px-2 py-0.5 rounded-md disabled:opacity-50"
+                              >
+                                ยืนยันล้าง
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => requireAdminThen(() => setFolderPickerClearConfirm(true))}
+                              className="text-[10.5px] font-semibold text-slate-500 hover:text-rose-600 whitespace-nowrap"
+                            >
+                              แสดงทั้งหมด
+                            </button>
+                          )
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={openFolderPicker}
+                            className="shrink-0 h-7 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-blue-900 text-[11px] font-semibold whitespace-nowrap transition-colors"
+                          >
+                            เลือกซ่อน
+                          </button>
+                        )}
+                      </div>
+
+                      {hiddenFolders.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto thin-scroll">
+                          {hiddenFolders.map(h => (
+                            <span
+                              key={h.id}
+                              title={h.path || h.name}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white pl-2 pr-1 h-7 text-[11px] font-medium text-slate-700 max-w-full"
+                            >
+                              <span className="truncate max-w-[180px]">{h.name}</span>
+                              <button
+                                type="button"
+                                disabled={folderPrefsSaving}
+                                onClick={() =>
+                                  requireAdminThen(t =>
+                                    persistFolderPrefs(
+                                      lockedFolder,
+                                      hiddenFolders.filter(x => x.id !== h.id),
+                                      `แสดงโฟลเดอร์ "${h.name}" แล้ว`,
+                                      t
+                                    )
+                                  )
+                                }
+                                title={`แสดง "${h.name}"`}
+                                className="w-5 h-5 rounded hover:bg-emerald-50 text-slate-400 hover:text-emerald-700 grid place-items-center shrink-0 disabled:opacity-40 transition-colors"
+                              >
+                                <EyeIcon className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <p className="text-[10px] text-slate-400">
+                        มีผลกับทุกคนในหน้าเอกสารและรายวัน · ปักหมุดยังคงเป็นส่วนตัวของแต่ละคน
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </section>
             </div>
 
             {msg && (
@@ -2802,7 +3814,7 @@ export default function Page() {
       })()}
 
       {tab === 'docs' && (
-      <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-2">
+      <main className="flex-1 min-h-0 w-full px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 flex flex-col gap-2">
         {msg && (
           <div className="fixed bottom-16 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 px-3 w-full max-w-md flex justify-center pointer-events-none">
             <div role="status" className="pointer-events-auto text-xs font-medium text-white bg-blue-950/92 backdrop-blur-md border border-blue-950 rounded-full shadow-lg px-3.5 py-1.5 flex items-center gap-2.5">
@@ -2847,9 +3859,15 @@ export default function Page() {
                           }`}
                         >
                           {isFirst && (
-                            <svg className="w-3 h-3 shrink-0 text-blue-900" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                              <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3h3.379a2.5 2.5 0 0 1 1.768.732l.621.622a1 1 0 0 0 .707.292H15.5A2.5 2.5 0 0 1 18 7.146V14.5A2.5 2.5 0 0 1 15.5 17h-11A2.5 2.5 0 0 1 2 14.5v-9Z" />
-                            </svg>
+                            lockedFolder ? (
+                              <span title={`ล็อคไว้ที่ ${lockedFolder.name}`} className="inline-flex items-center text-blue-900">
+                                <LockIcon className="w-3 h-3" />
+                              </span>
+                            ) : (
+                              <svg className="w-3 h-3 shrink-0 text-blue-900" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3h3.379a2.5 2.5 0 0 1 1.768.732l.621.622a1 1 0 0 0 .707.292H15.5A2.5 2.5 0 0 1 18 7.146V14.5A2.5 2.5 0 0 1 15.5 17h-11A2.5 2.5 0 0 1 2 14.5v-9Z" />
+                              </svg>
+                            )
                           )}
                           <span className="max-w-[140px] sm:max-w-[240px] truncate">{b.name}</span>
                         </button>
@@ -2859,7 +3877,7 @@ export default function Page() {
                     <span className="px-1 text-slate-400">PDF</span>
                   )}
                 </nav>
-                <span className="text-[11px] font-semibold text-slate-400 tabular-nums shrink-0">
+                <span className="shrink-0 ml-auto text-[11px] font-semibold text-slate-400 tabular-nums">
                   · {fmtNum(visibleFolders.length + visibleFiles.length)}
                 </span>
               </div>
@@ -2972,95 +3990,111 @@ export default function Page() {
               </div>
 
           {/* แถบทางลัดโฟลเดอร์ที่ปักหมุด */}
-          {pinnedItems.length > 0 && (
-            <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto thin-scroll px-2.5 sm:px-3 py-1.5 border-b border-slate-100 bg-amber-50/40">
-              <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800">
-                <PinIcon filled />
+          {visiblePinnedItems.length > 0 && (
+            <div className="shrink-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 border-b border-slate-100 bg-slate-50/60">
+              <span className="shrink-0 h-6 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                <span className="text-amber-500 inline-flex items-center">
+                  <PinIcon filled />
+                </span>
                 <span className="hidden sm:inline">ปักหมุด</span>
               </span>
-              {pinnedItems.map(p => (
-                <div
-                  key={p.id}
-                  className="shrink-0 inline-flex items-center rounded-lg border border-amber-200/90 bg-white hover:bg-amber-50 text-amber-950 overflow-hidden h-6 max-w-[180px] transition-colors"
-                >
-                  <button
-                    type="button"
-                    onClick={() => openPinned(p)}
-                    title={p.path ? `${p.path} / ${p.name}` : p.name}
-                    className="px-2 h-full inline-flex items-center gap-1 text-[11px] font-medium min-w-0"
-                  >
-                    <span className="truncate">{p.name}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => togglePin(p)}
-                    title="เลิกปักหมุดโฟลเดอร์"
-                    aria-label={`เลิกปักหมุด ${p.name}`}
-                    className="px-1.5 h-full border-l border-amber-200/70 text-amber-600 hover:bg-rose-50 hover:text-rose-600 text-xs leading-none"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
+              <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto thin-scroll">
+                {visiblePinnedItems.map(p => {
+                  const isActive = folderId === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => openPinned(p)}
+                      title={p.path ? `${p.path} / ${p.name}` : p.name}
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-lg border h-6 px-2 max-w-[165px] text-[10px] sm:text-[11px] font-medium transition-colors ${
+                        isActive
+                          ? 'bg-blue-900 border-blue-900 text-white shadow-2xs'
+                          : 'bg-white hover:bg-blue-50/80 border-slate-200/90 hover:border-blue-200 text-slate-700 hover:text-blue-950'
+                      }`}
+                    >
+                      <span className="truncate">{p.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={openPinManager}
+                className="shrink-0 px-2 h-6 rounded-md text-[10px] font-semibold text-slate-500 hover:text-blue-900 hover:bg-slate-200/60 whitespace-nowrap transition-colors"
+              >
+                จัดการ ({pinnedItems.length})
+              </button>
             </div>
           )}
 
-          {/* แถบเลือกหลายไฟล์ (รูปแบบเดียวกับหน้ารายวัน: ความสูงคงที่ ปุ่มไม่ขยับ) */}
+          {/* แถบเลือกหลายไฟล์ (กะทัดรัด เรียบร้อย รูปแบบเดียวกับหน้ารายวัน) */}
           {(selectMode || selectedBatch.length > 0) && (
-            <div className="shrink-0 flex items-center gap-2 px-2.5 sm:px-3 h-10 border-b border-blue-100 bg-blue-50/55">
+            <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-3 h-9 border-b border-blue-200/60 bg-blue-50/45">
               {selectMode ? (
-                <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto thin-scroll">
-                  <span className="text-[11px] font-medium text-slate-500 shrink-0 mr-0.5">เลือก:</span>
-                  {[5, 10, 20].map(n => (
+                <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto thin-scroll">
+                  <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-blue-900 shrink-0">
+                    <CheckSquareSolidIcon className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">เลือก:</span>
+                  </span>
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-white border border-slate-200/90 shadow-2xs gap-0.5 shrink-0">
+                    {[5, 10, 20].map(n => (
+                      <button
+                        key={n}
+                        type="button"
+                        disabled={selectingAll || visibleFiles.length === 0}
+                        onClick={() => selectFirstN(visibleFiles, n)}
+                        title={`เลือก ${n} ไฟล์แรก`}
+                        className="h-[22px] min-w-[24px] px-1.5 rounded-[5px] text-[10px] font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-950 tabular-nums disabled:opacity-35 transition-colors"
+                      >
+                        {n}
+                      </button>
+                    ))}
+                    <span className="w-px h-3 bg-slate-200/90 mx-0.5" aria-hidden="true" />
                     <button
-                      key={n}
                       type="button"
                       disabled={selectingAll || visibleFiles.length === 0}
-                      onClick={() => selectFirstN(visibleFiles, n)}
-                      className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors shrink-0"
+                      onClick={() => selectFirstN(visibleFiles, visibleFiles.length)}
+                      title={`เลือกทั้งหมดในหน้านี้ (${fmtNum(visibleFiles.length)} ไฟล์)`}
+                      className="h-[22px] px-2 rounded-[5px] text-[10px] font-semibold text-blue-900 hover:bg-blue-50 tabular-nums whitespace-nowrap disabled:opacity-35 transition-colors"
                     >
-                      {n}
+                      ทั้งหมด
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    disabled={selectingAll || visibleFiles.length === 0}
-                    onClick={() => selectFirstN(visibleFiles, visibleFiles.length)}
-                    className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
-                  >
-                    ทั้งหมด ({fmtNum(visibleFiles.length)})
-                  </button>
+                  </div>
                   <button
                     type="button"
                     disabled={selectingAll || selectedBatch.length >= MAX_BATCH}
                     onClick={selectAllAcrossPages}
-                    className="shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200 bg-white hover:bg-blue-100/70 text-blue-950 px-2 h-7 text-[11px] font-medium whitespace-nowrap tabular-nums disabled:opacity-40 transition-colors"
-                    title={`ดึงไฟล์จากทุกหน้าในโฟลเดอร์นี้ตามตัวกรองปัจจุบัน (สูงสุด ${MAX_BATCH} ไฟล์)`}
+                    title={`ดึงไฟล์จากทุกหน้าในโฟลเดอร์นี้ตามตัวกรองปัจจุบัน (สูงสุด ${fmtNum(MAX_BATCH)} ไฟล์)`}
+                    className="shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200/80 bg-white hover:bg-blue-50 text-blue-900 px-2 h-[26px] text-[10px] font-semibold whitespace-nowrap disabled:opacity-35 shadow-2xs transition-colors"
                   >
                     {selectingAll && (
                       <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-blue-300 border-t-blue-900 animate-spin shrink-0" />
                     )}
-                    <span>{selectingAll ? 'ดึง…' : `ทุกหน้า (${fmtNum(MAX_BATCH)})`}</span>
+                    <span>{selectingAll ? 'กำลังดึง…' : 'ทุกหน้า'}</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={!selectedBatch.length || selectingAll}
-                    onClick={() => setSelectedBatch([])}
-                    className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-500 disabled:opacity-35 whitespace-nowrap transition-colors"
-                  >
-                    ล้าง
-                  </button>
+                  {selectedBatch.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={selectingAll}
+                      onClick={() => setSelectedBatch([])}
+                      className="shrink-0 h-6 px-1.5 rounded-md text-[10px] font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50/90 disabled:opacity-35 whitespace-nowrap transition-colors"
+                    >
+                      ล้าง
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="flex-1 min-w-0 flex items-center gap-1.5">
-                  <span className="text-[11px] font-medium text-blue-950 truncate tabular-nums">
-                    เลือกไว้ {fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)} ไฟล์
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-950 truncate tabular-nums">
+                    <CheckSquareSolidIcon className="w-3.5 h-3.5 text-blue-900" />
+                    <span>เลือกไว้ {fmtNum(selectedBatch.length)} ไฟล์</span>
                   </span>
                   <button
                     type="button"
                     disabled={selectingAll}
                     onClick={() => setSelectedBatch([])}
-                    className="shrink-0 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-2 h-7 text-[11px] text-slate-500 whitespace-nowrap transition-colors"
+                    className="shrink-0 h-6 px-1.5 rounded-md text-[10px] font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50/90 whitespace-nowrap transition-colors"
                   >
                     ล้าง
                   </button>
@@ -3074,10 +4108,13 @@ export default function Page() {
                   setDailySelectMode(false);
                   setTab('batch');
                 }}
-                className="shrink-0 w-[86px] sm:w-[116px] inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white h-7 text-[11px] font-semibold disabled:opacity-40 shadow-sm whitespace-nowrap tabular-nums transition-colors"
+                title={`ไปหน้าเซ็นเอกสาร (${fmtNum(selectedBatch.length)}/${fmtNum(MAX_BATCH)} ไฟล์)`}
+                className="shrink-0 h-[26px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-[11px] font-semibold disabled:opacity-40 shadow-2xs whitespace-nowrap tabular-nums transition-all"
               >
-                <span className="sm:hidden">เซ็น ({fmtNum(selectedBatch.length)})</span>
-                <span className="hidden sm:inline">เซ็น ({fmtNum(selectedBatch.length)}/{fmtNum(MAX_BATCH)})</span>
+                <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487a2.1 2.1 0 1 1 2.97 2.97L7.5 19.79 3 21l1.21-4.5L16.862 4.487Z" />
+                </svg>
+                <span>{selectedBatch.length > 0 ? `เซ็น (${fmtNum(selectedBatch.length)})` : 'เซ็น'}</span>
               </button>
             </div>
           )}
@@ -3132,7 +4169,7 @@ export default function Page() {
                           pressedId === f.id
                             ? 'bg-blue-100/90 border-blue-300 scale-[0.99]'
                             : isPinned
-                              ? 'bg-amber-50/40 border-amber-200/80 hover:border-amber-300'
+                              ? 'bg-white border-amber-200/90 shadow-2xs hover:border-amber-300'
                               : 'bg-slate-50/60 border-slate-200/80 hover:bg-blue-50/60 hover:border-blue-200'
                         }`}
                       >
@@ -3143,17 +4180,17 @@ export default function Page() {
                           className="flex-1 min-w-0 text-left px-2 py-1.5 flex items-center gap-1.5 active:scale-[0.99]"
                         >
                           <FolderIcon />
-                          <span className="flex-1 text-xs sm:text-[13px] font-medium text-slate-800 truncate">{f.name}</span>
+                          <span className="flex-1 text-[11px] sm:text-xs font-medium text-slate-800 truncate">{f.name}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => togglePin(f)}
                           title={isPinned ? 'เลิกปักหมุดโฟลเดอร์นี้' : 'ปักหมุดโฟลเดอร์ที่ใช้บ่อย'}
                           aria-label={isPinned ? `เลิกปักหมุด ${f.name}` : `ปักหมุด ${f.name}`}
-                          className={`w-6 h-6 mr-0.5 rounded-md grid place-items-center shrink-0 transition-colors ${
+                          className={`w-6 h-6 mr-1 rounded-md grid place-items-center shrink-0 transition-all ${
                             isPinned
-                              ? 'text-amber-600 hover:bg-amber-100'
-                              : 'text-slate-300 hover:text-amber-600 hover:bg-amber-50'
+                              ? 'text-amber-500 hover:bg-amber-50'
+                              : 'text-slate-300 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 hover:text-amber-500 hover:bg-amber-50'
                           }`}
                         >
                           <PinIcon filled={isPinned} />
@@ -3165,97 +4202,90 @@ export default function Page() {
               </div>
             )}
 
-            {/* รายการไฟล์ PDF: แถวแน่น เรียบร้อย สถานะเรียงขวาในคอม */}
+            {/* รายการไฟล์ PDF: แถวกระชับ เรียบร้อย สถานะชัดเจนในป้ายเดียว */}
             {visibleFiles.length > 0 && (
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <div className="flex items-center justify-between px-0.5">
                   <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1.5">
                     <span>ไฟล์ PDF</span>
-                    <span className="px-1.5 py-0 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums leading-[16px]">
+                    <span className="px-1.5 py-0 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums leading-[15px]">
                       {fmtNum(visibleFiles.length)}
                     </span>
                   </span>
                   {selectMode && (
-                    <span className="text-[11px] text-blue-800 font-medium">แตะรายการเพื่อเลือก</span>
+                    <span className="text-[10.5px] text-blue-900 font-medium">แตะรายการเพื่อเลือก</span>
                   )}
                 </div>
-                <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100 bg-white overflow-hidden">
+                <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100 bg-white overflow-hidden shadow-2xs">
                   {visibleFiles.map(f => {
                     const uniqueRoles = [...new Set(f.roles)];
+                    const hasHead = uniqueRoles.includes('HEAD');
+                    const hasPcqi = uniqueRoles.includes('PCQI');
                     const checked = selectedBatch.some(x => x.id === f.id);
-                    const badges = (statusFilter === 'rejected' || f.status === 'rejected') ? (
-                      <>
-                        <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200/80 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 whitespace-nowrap">
-                          ไม่อนุมัติ{f.rejection?.name ? ` (${f.rejection.name}${f.rejection.role ? ` · ${ROLES[f.rejection.role] || f.rejection.role}` : ''})` : ''}
-                        </span>
-                        {f.rejection?.reason && (
-                          <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 truncate max-w-[180px]" title={f.rejection.reason}>
-                            {f.rejection.reason}
-                          </span>
-                        )}
-                      </>
-                    ) : (statusFilter === 'completed' || f.status === 'completed') ? (
-                      <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 whitespace-nowrap">
-                        อนุมัติครบ
-                      </span>
-                    ) : (
-                      <>
-                        {(uniqueRoles as string[]).map(r => (
-                          <span key={r} className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200/70 px-1.5 py-0.5 text-[10px] font-medium text-blue-950 whitespace-nowrap">
-                            {ROLES[r]}เซ็นแล้ว
-                          </span>
-                        ))}
-                        {!uniqueRoles.includes('HEAD') && (
-                          <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 whitespace-nowrap">
-                            รอหัวหน้า
-                          </span>
-                        )}
-                        {!uniqueRoles.includes('PCQI') && (
-                          <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-800 whitespace-nowrap">
-                            รอ PCQI
-                          </span>
-                        )}
-                      </>
-                    );
+                    const displayName = String(f.name || 'เอกสาร').replace(/\.pdf$/i, '');
+                    const isRejected = statusFilter === 'rejected' || f.status === 'rejected';
+                    const isCompleted = statusFilter === 'completed' || f.status === 'completed';
+                    const rejMeta = isRejected && f.rejection
+                      ? [
+                          f.rejection.name ? `โดย ${f.rejection.name}${f.rejection.role ? ` (${ROLES[f.rejection.role] || f.rejection.role})` : ''}` : '',
+                          f.rejection.reason || ''
+                        ].filter(Boolean).join(' · ')
+                      : '';
 
                     return (
                       <button
                         key={f.id}
                         type="button"
-                        className={`w-full text-left px-2.5 sm:px-3 py-1.5 flex items-center gap-2 transition-all duration-150 ${
+                        className={`group w-full text-left px-2.5 py-1 min-h-[32px] flex items-center gap-1.5 transition-colors ${
                           checked
-                            ? 'bg-blue-50/90 ring-1 ring-inset ring-blue-300'
+                            ? 'bg-blue-50/75 shadow-[inset_3px_0_0_#1e3a8a]'
                             : pressedId === f.id
-                              ? 'bg-blue-100/80'
-                              : 'hover:bg-blue-50/60 active:bg-blue-100/60'
+                              ? 'bg-blue-100/70'
+                              : 'hover:bg-slate-50/90 active:bg-slate-100/70'
                         }`}
                         onClick={() => (selectMode ? toggleBatchFile(f) : handleFileClick(f))}
                       >
                         {selectMode && (
-                          <input
-                            type="checkbox"
-                            readOnly
-                            checked={checked}
-                            className="accent-blue-900 w-4 h-4 shrink-0 pointer-events-none"
-                          />
+                          <SelectBox checked={checked} />
                         )}
-                        <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 text-[9px] font-bold tracking-tight shrink-0">
+
+                        <span className="inline-flex items-center justify-center w-5 h-5 rounded-[5px] bg-rose-50/90 text-rose-600 border border-rose-100/90 text-[7px] font-bold tracking-tight shrink-0 select-none">
                           PDF
                         </span>
-                        <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3">
-                          <span className="text-[13px] sm:text-sm font-medium text-slate-800 truncate min-w-0" title={f.name}>
-                            {f.name}
-                          </span>
-                          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 shrink-0">
-                            {!selectMode && checked && (
-                              <span className="inline-flex items-center rounded-md bg-blue-900 px-1.5 py-0.5 text-[10px] font-semibold text-white whitespace-nowrap">
-                                เลือกแล้ว
-                              </span>
-                            )}
-                            {badges}
-                          </div>
+
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[11px] sm:text-xs font-medium text-slate-800 group-hover:text-blue-950 truncate leading-snug" title={f.name}>
+                            {displayName}
+                          </p>
+                          {rejMeta && (
+                            <p className="text-[9.5px] text-rose-600/85 truncate leading-tight" title={rejMeta}>
+                              {rejMeta}
+                            </p>
+                          )}
                         </div>
-                        {!selectMode && <ChevronRight />}
+
+                        <div className="shrink-0 flex items-center gap-1.5">
+                          {!selectMode && checked && (
+                            <span className="inline-flex items-center gap-0.5 rounded-md bg-blue-900 px-1.5 py-0.5 text-[9.5px] font-semibold text-white whitespace-nowrap leading-none">
+                              <svg className="w-2.5 h-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M5 13l4 4L19 7" />
+                              </svg>
+                              <span>เลือก</span>
+                            </span>
+                          )}
+                          <FileStatusChips
+                            isRejected={isRejected}
+                            isCompleted={isCompleted}
+                            hasHead={hasHead}
+                            hasPcqi={hasPcqi}
+                            userRole={user.role}
+                          />
+                          {!selectMode && (
+                            <svg className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-800 group-hover:translate-x-0.5 transition-all shrink-0 hidden sm:block" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                              <path fillRule="evenodd" d="M7.22 4.22a.75.75 0 0 1 1.06 0l5.25 5.25a.75.75 0 0 1 0 1.06l-5.25 5.25a.75.75 0 0 1-1.06-1.06L11.94 10 7.22 5.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                            </svg>
+                          )}
+                        </div>
                       </button>
                     );
                   })}
@@ -3319,31 +4349,42 @@ export default function Page() {
       )}
 
       {/* แถบเมนูด้านล่างสำหรับมือถือ */}
-      <nav aria-label="เมนูมือถือ" className="sm:hidden shrink-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200/80 grid grid-cols-5 h-14">
-        {navItems.map(item => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => {
-              setTab(item.id);
-              if (item.id === 'home') loadDashboard(true);
-              if (item.id === 'daily') loadDaily(dailyDate);
-            }}
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-              tab === item.id ? 'text-blue-900' : 'text-slate-500'
-            }`}
-          >
-            {item.icon}
-            <span className="truncate max-w-full px-0.5">{item.label}</span>
-            {item.badge > 0 && (
-              <span className={`absolute top-1 right-2.5 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold grid place-items-center tabular-nums ${
-                item.badgeTone === 'amber' ? 'bg-amber-600' : 'bg-emerald-600'
+      <nav
+        aria-label="เมนูมือถือ"
+        className="sm:hidden shrink-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_20px_-10px_rgba(15,23,42,0.12)] grid grid-cols-5 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+      >
+        {navItems.map(item => {
+          const isActive = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setTab(item.id);
+                if (item.id === 'home') { loadDashboard(true); refreshFolderPrefs(); }
+                if (item.id === 'docs' || item.id === 'profile') refreshFolderPrefs();
+                if (item.id === 'daily') { refreshFolderPrefs(); loadDaily(dailyDate); }
+              }}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1 rounded-xl text-[10px] transition-colors ${
+                isActive ? 'text-blue-950 font-semibold' : 'text-slate-500 font-medium active:bg-slate-100'
+              }`}
+            >
+              <span className={`relative inline-flex items-center justify-center w-11 h-7 rounded-full transition-colors duration-150 ${
+                isActive ? 'bg-blue-50 text-blue-900 ring-1 ring-inset ring-blue-200/70' : 'text-slate-500'
               }`}>
-                {fmtNum(item.badge)}
+                {item.icon}
+                {item.badge > 0 && (
+                  <span className={`absolute -top-1 right-0.5 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold grid place-items-center tabular-nums shadow-xs ring-2 ring-white ${
+                    item.badgeTone === 'amber' ? 'bg-amber-600' : 'bg-emerald-600'
+                  }`}>
+                    {item.badge > 99 ? '99+' : fmtNum(item.badge)}
+                  </span>
+                )}
               </span>
-            )}
-          </button>
-        ))}
+              <span className="truncate max-w-full px-0.5 leading-tight">{item.label}</span>
+            </button>
+          );
+        })}
       </nav>
       </div>
 
@@ -3351,7 +4392,10 @@ export default function Page() {
       {profilePadOpen && (
         <SignatureModal
           onSave={handleAddProfileSig}
-          onClose={() => setProfilePadOpen(false)}
+          onClose={() => {
+            setProfilePadOpen(false);
+            setProfilePadSlot(null);
+          }}
         />
       )}
 
@@ -3383,6 +4427,624 @@ export default function Page() {
               <button className={dangerBtn} onClick={logout}>ยืนยันออก</button>
             </div>
           </div>
+        </div>
+      )}
+
+      {pinManage && (() => {
+        const q = pinQuery.trim().toLowerCase();
+        const filteredPins = q
+          ? pinnedItems.filter(p =>
+              String(p.name || '').toLowerCase().includes(q) ||
+              String(p.path || '').toLowerCase().includes(q)
+            )
+          : pinnedItems;
+        const statusLabelMap = Object.fromEntries(STATUS_OPTIONS.map(s => [s.id, s.label]));
+        const isEditing = pinEditMode && pinnedItems.length > 0;
+        const pinIdSet = new Set(pinnedItems.map(p => p.id));
+        const selectedSet = new Set(pinSelectedIds.filter(id => pinIdSet.has(id)));
+        const selectedCount = selectedSet.size;
+        const visibleIds = filteredPins.map(p => p.id);
+        const visibleSelectedCount = visibleIds.filter(id => selectedSet.has(id)).length;
+        const allVisibleSelected = visibleIds.length > 0 && visibleSelectedCount === visibleIds.length;
+        const someVisibleSelected = visibleSelectedCount > 0 && !allVisibleSelected;
+
+        const exitEditMode = () => {
+          setPinEditMode(false);
+          setPinSelectedIds([]);
+          setPinBatchConfirm(false);
+          setPinClearConfirm(false);
+        };
+
+        const toggleSelectPin = (id: string) => {
+          setPinClearConfirm(false);
+          setPinBatchConfirm(false);
+          setPinSelectedIds(prev => {
+            const clean = prev.filter(x => pinIdSet.has(x));
+            return clean.includes(id) ? clean.filter(x => x !== id) : [...clean, id];
+          });
+        };
+
+        const toggleSelectAllVisible = () => {
+          setPinClearConfirm(false);
+          setPinBatchConfirm(false);
+          if (allVisibleSelected) {
+            setPinSelectedIds(prev => prev.filter(id => !visibleIds.includes(id)));
+          } else {
+            setPinSelectedIds(prev => {
+              const next = new Set(prev.filter(x => pinIdSet.has(x)));
+              visibleIds.forEach(id => next.add(id));
+              return [...next];
+            });
+          }
+        };
+
+        const executeBatchUnpin = () => {
+          const removeSet = new Set(selectedSet);
+          const count = removeSet.size;
+          if (!count) return;
+          const remaining = pinnedItems.filter(p => !removeSet.has(p.id));
+          persistPins(remaining);
+          setPinSelectedIds([]);
+          setPinBatchConfirm(false);
+          if (!remaining.length) setPinEditMode(false);
+          setMsg(`เลิกปักหมุด ${count} โฟลเดอร์แล้ว`);
+          setTimeout(() => setMsg(''), 2000);
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/45 backdrop-blur-sm grid place-items-center p-3 sm:p-4"
+            onClick={closePinManager}
+          >
+            <div
+              className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md max-h-[82dvh] flex flex-col overflow-hidden"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="shrink-0 px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-amber-500 inline-flex items-center shrink-0">
+                    <PinIcon filled />
+                  </span>
+                  <h2 className="font-bold text-sm sm:text-base text-slate-900 truncate">
+                    {isEditing ? 'แก้ไขรายการปักหมุด' : 'จัดการโฟลเดอร์ที่ปักหมุด'}
+                  </h2>
+                  <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-px text-[11px] font-semibold text-slate-600 tabular-nums">
+                    {pinnedItems.length}
+                  </span>
+                </div>
+                <div className="shrink-0 flex items-center gap-1">
+                  {pinnedItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isEditing) exitEditMode();
+                        else {
+                          setPinClearConfirm(false);
+                          setPinBatchConfirm(false);
+                          setPinSelectedIds([]);
+                          setPinEditMode(true);
+                        }
+                      }}
+                      className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        isEditing
+                          ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                          : 'text-blue-900 bg-blue-50 hover:bg-blue-100/80 border border-blue-200/70'
+                      }`}
+                    >
+                      {isEditing ? 'ยกเลิก' : 'แก้ไข'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="ปิดหน้าต่าง"
+                    onClick={closePinManager}
+                    className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 grid place-items-center text-lg leading-none shrink-0"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+
+              {/* Search (when >5) & Select All toolbar (only in Edit mode) */}
+              {(pinnedItems.length > 5 || isEditing) && (
+                <div className="shrink-0 px-4 py-2 border-b border-slate-100 bg-slate-50/50 space-y-2">
+                  {pinnedItems.length > 5 && (
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                        <SearchIcon />
+                      </span>
+                      <input
+                        type="text"
+                        value={pinQuery}
+                        onChange={e => { setPinQuery(e.target.value); setPinBatchConfirm(false); setPinClearConfirm(false); }}
+                        placeholder="ค้นหาชื่อโฟลเดอร์..."
+                        className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800"
+                      />
+                    </div>
+                  )}
+                  {isEditing && (
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        disabled={filteredPins.length === 0}
+                        onClick={toggleSelectAllVisible}
+                        className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 hover:text-blue-900 disabled:opacity-40 transition-colors"
+                      >
+                        <SelectBox checked={allVisibleSelected} indeterminate={someVisibleSelected} />
+                        <span>{allVisibleSelected ? 'ยกเลิกเลือกทั้งหมด' : 'เลือกทั้งหมด'}</span>
+                      </button>
+                      <span className="text-[10px] font-semibold text-slate-500 tabular-nums">
+                        {selectedCount > 0 ? `เลือกแล้ว ${selectedCount} / ${pinnedItems.length}` : 'ยังไม่ได้เลือก'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* List */}
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll divide-y divide-slate-100">
+                {filteredPins.length > 0 ? filteredPins.map(p => {
+                  const stLabel = p.status && p.status !== 'all' ? statusLabelMap[p.status] : '';
+                  const isChecked = isEditing && selectedSet.has(p.id);
+                  return (
+                    <div
+                      key={p.id}
+                      className={`px-4 py-2.5 flex items-center gap-2.5 transition-colors ${
+                        isChecked ? 'bg-blue-50/55 hover:bg-blue-50/80' : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      {isEditing && (
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={isChecked}
+                          aria-label={`เลือก ${p.name}`}
+                          onClick={() => toggleSelectPin(p.id)}
+                          className="group inline-flex items-center justify-center shrink-0 rounded-[5px] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-700/40"
+                        >
+                          <SelectBox checked={isChecked} />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isEditing) toggleSelectPin(p.id);
+                          else { openPinned(p); closePinManager(); }
+                        }}
+                        className="flex-1 min-w-0 text-left flex items-start gap-2.5"
+                      >
+                        <span className="mt-0.5 shrink-0">
+                          <FolderIcon />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-slate-800 leading-snug break-words flex items-center gap-1.5 flex-wrap">
+                            <span>{p.name}</span>
+                            {isPathHiddenByRules(p.id, normFolderPath([p.path, p.name].filter(Boolean).join('/'))) && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 border border-slate-200 px-1 py-px text-[9px] font-semibold text-slate-500">
+                                <EyeOffIcon className="w-2.5 h-2.5" />
+                                <span>ซ่อนอยู่</span>
+                              </span>
+                            )}
+                          </p>
+                          {(p.path || stLabel) && (
+                            <p className="text-[10px] text-slate-400 leading-tight mt-0.5 truncate">
+                              {p.path}{p.path && stLabel ? ' · ' : ''}{stLabel ? `มุมมอง: ${stLabel}` : ''}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+
+                      {!isEditing && (
+                        <button
+                          type="button"
+                          onClick={() => { openPinned(p); closePinManager(); }}
+                          className="shrink-0 h-7 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 hover:text-blue-900 text-[11px] font-semibold text-slate-700 transition-colors"
+                        >
+                          เปิด
+                        </button>
+                      )}
+                    </div>
+                  );
+                }) : (
+                  <div className="p-8 text-center space-y-1">
+                    <p className="text-xs font-medium text-slate-500">
+                      {pinnedItems.length ? 'ไม่พบโฟลเดอร์ที่ค้นหา' : 'ยังไม่มีโฟลเดอร์ที่ปักหมุด'}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="shrink-0 px-4 py-2.5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
+                {isEditing ? (
+                  pinBatchConfirm && selectedCount > 0 ? (
+                    <div className="flex-1 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-rose-700">
+                        ยืนยันเลิกปัก {selectedCount} รายการ?
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPinBatchConfirm(false)}
+                          className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700"
+                        >
+                          ยกเลิก
+                        </button>
+                        <button
+                          type="button"
+                          onClick={executeBatchUnpin}
+                          className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-[11px] font-semibold text-white"
+                        >
+                          ยืนยันเลิกปัก
+                        </button>
+                      </div>
+                    </div>
+                  ) : pinClearConfirm ? (
+                    <div className="flex-1 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-rose-700">
+                        ยืนยันล้างทั้งหมด {pinnedItems.length} รายการ?
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPinClearConfirm(false)}
+                          className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700"
+                        >
+                          ยกเลิก
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            persistPins([]);
+                            closePinManager();
+                            setMsg('ล้างโฟลเดอร์ที่ปักหมุดทั้งหมดแล้ว');
+                          }}
+                          className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-[11px] font-semibold text-white"
+                        >
+                          ยืนยันล้าง
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => { setPinBatchConfirm(false); setPinClearConfirm(true); }}
+                        className="h-8 px-2.5 rounded-lg text-[11px] font-medium text-rose-600 hover:bg-rose-50 transition-colors whitespace-nowrap"
+                      >
+                        ล้างทั้งหมด
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedCount === 0}
+                        onClick={() => { setPinClearConfirm(false); setPinBatchConfirm(true); }}
+                        className="h-8 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:hover:bg-rose-600 text-white text-xs font-semibold tabular-nums transition-colors whitespace-nowrap"
+                      >
+                        {selectedCount > 0 ? `เลิกปักที่เลือก (${selectedCount})` : 'เลิกปักที่เลือก'}
+                      </button>
+                    </>
+                  )
+                ) : (
+                  <>
+                    <span className="text-[10px] text-slate-400">
+                      {pinnedItems.length > 0 ? 'กด "แก้ไข" เพื่อเลือกเลิกปัก' : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={closePinManager}
+                      className="h-8 px-4 rounded-xl bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold"
+                    >
+                      เสร็จสิ้น
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {unpinTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm grid place-items-center p-4"
+          onClick={() => setUnpinTarget(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-sm p-5 space-y-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-600 grid place-items-center shrink-0">
+                <PinIcon filled />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="font-bold text-sm sm:text-base text-slate-900">ยืนยันเลิกปักหมุด?</h2>
+                <p className="text-xs text-slate-600 leading-relaxed break-words">
+                  ต้องการนำโฟลเดอร์ <span className="font-semibold text-slate-900">"{unpinTarget.name}"</span> ออกจากรายการปักหมุดหรือไม่
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setUnpinTarget(null)}
+                className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  executeUnpin(unpinTarget);
+                  setUnpinTarget(null);
+                }}
+                className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white"
+              >
+                เลิกปักหมุด
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {folderPickerOpen && (() => {
+        const qNorm = folderPickerQuery.trim().toLowerCase();
+        const shownFolders = qNorm
+          ? folderPickerFolders.filter(f => f.name.toLowerCase().includes(qNorm))
+          : folderPickerFolders;
+        const parentSegs = folderPickerBreadcrumbs.slice(1).map(b => b.name);
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm grid place-items-center p-3 sm:p-4"
+            onClick={() => setFolderPickerOpen(false)}
+          >
+            <div
+              className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[84dvh] flex flex-col overflow-hidden"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="shrink-0 px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-7 h-7 rounded-lg bg-blue-50 text-blue-900 grid place-items-center shrink-0">
+                    <LockIcon className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="font-bold text-sm sm:text-base text-slate-900 truncate">จัดการโฟลเดอร์ส่วนกลาง (แอดมิน)</h2>
+                    <p className="text-[10.5px] text-slate-500 truncate">
+                      มีผลกับผู้ใช้ทุกคน · {lockedFolder ? `ล็อคอยู่: ${lockedFolder.name}` : 'ยังไม่ล็อค'} · ซ่อนอยู่ {hiddenFolders.length} โฟลเดอร์
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="ปิดหน้าต่าง"
+                  onClick={() => setFolderPickerOpen(false)}
+                  className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 grid place-items-center text-lg leading-none shrink-0"
+                >
+                  ×
+                </button>
+              </div>
+
+              {/* Breadcrumbs + Search */}
+              <div className="shrink-0 px-4 py-2 border-b border-slate-100 bg-slate-50/60 space-y-2">
+                <div className="flex items-center gap-1 overflow-x-auto thin-scroll text-[11px]">
+                  {folderPickerBreadcrumbs.length > 0 ? folderPickerBreadcrumbs.map((b, i) => {
+                    const isLast = i === folderPickerBreadcrumbs.length - 1;
+                    return (
+                      <span key={b.id} className="inline-flex items-center gap-1 shrink-0">
+                        {i > 0 && <ChevronRight />}
+                        <button
+                          type="button"
+                          onClick={() => !isLast && loadFolderPicker(i === 0 ? '' : b.id)}
+                          className={`rounded px-1.5 h-6 whitespace-nowrap ${
+                            isLast ? 'bg-white border border-slate-200 text-blue-950 font-semibold cursor-default' : 'text-slate-500 hover:text-blue-900 hover:bg-white'
+                          }`}
+                        >
+                          {b.name}
+                        </button>
+                      </span>
+                    );
+                  }) : (
+                    <span className="text-slate-400 px-1">PDF</span>
+                  )}
+                </div>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                    <SearchIcon />
+                  </span>
+                  <input
+                    type="text"
+                    value={folderPickerQuery}
+                    onChange={e => setFolderPickerQuery(e.target.value)}
+                    placeholder="ค้นหาโฟลเดอร์ในระดับนี้..."
+                    className="w-full h-8.5 pl-9 pr-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-800/20 focus:border-blue-800"
+                  />
+                </div>
+              </div>
+
+              {/* List */}
+              <div className="flex-1 min-h-0 overflow-y-auto thin-scroll divide-y divide-slate-100">
+                {folderPickerLoading ? (
+                  <div className="p-8 flex items-center justify-center gap-2 text-xs text-slate-500">
+                    <RefreshIcon spin />
+                    <span>กำลังโหลดรายชื่อโฟลเดอร์…</span>
+                  </div>
+                ) : folderPickerError ? (
+                  <div className="p-6 text-center space-y-2">
+                    <p className="text-xs text-rose-600">{folderPickerError}</p>
+                    <button
+                      type="button"
+                      onClick={() => loadFolderPicker(folderPickerBreadcrumbs[folderPickerBreadcrumbs.length - 1]?.id || '')}
+                      className="h-8 px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      ลองใหม่
+                    </button>
+                  </div>
+                ) : shownFolders.length > 0 ? (
+                  shownFolders.map(f => {
+                    const fullPath = normFolderPath([...parentSegs, f.name].join('/'));
+                    const isLocked = lockedFolder?.id === f.id || !!(lockedFolder?.path && lockedFolder.path === fullPath);
+                    const isHidden = hiddenFolders.some(h => h.id === f.id || (h.path && h.path === fullPath));
+                    return (
+                      <div
+                        key={f.id}
+                        className={`px-3.5 py-2 flex items-center gap-2 transition-colors ${
+                          isLocked ? 'bg-blue-50/60' : isHidden ? 'bg-rose-50/35' : 'hover:bg-slate-50/80'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => loadFolderPicker(f.id)}
+                          className="flex-1 min-w-0 text-left flex items-center gap-2 py-0.5"
+                          title={`เปิดดูโฟลเดอร์ย่อยใน ${f.name}`}
+                        >
+                          <FolderIcon />
+                          <div className="min-w-0 flex-1">
+                            <p className={`text-xs font-semibold truncate ${isHidden ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
+                              {f.name}
+                            </p>
+                          </div>
+                          <ChevronRight />
+                        </button>
+                        <div className="shrink-0 flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={folderPrefsSaving || isLocked}
+                            onClick={() => {
+                              const nextHidden = isHidden
+                                ? hiddenFolders.filter(h => h.id !== f.id && h.path !== fullPath)
+                                : [...hiddenFolders, { id: f.id, name: f.name, path: fullPath }];
+                              persistFolderPrefs(lockedFolder, nextHidden, isHidden ? `แสดง "${f.name}" แล้ว` : `ซ่อน "${f.name}" แล้ว`);
+                            }}
+                            title={isLocked ? 'ไม่สามารถซ่อนโฟลเดอร์ที่กำลังล็อคได้' : isHidden ? 'ยกเลิกการซ่อน' : 'ซ่อนโฟลเดอร์นี้'}
+                            className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-35 transition-colors ${
+                              isHidden
+                                ? 'bg-rose-600 border-rose-600 text-white hover:bg-rose-700'
+                                : 'bg-white border-slate-200 text-slate-600 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700'
+                            }`}
+                          >
+                            {isHidden ? <EyeIcon className="w-3 h-3" /> : <EyeOffIcon className="w-3 h-3" />}
+                            <span>{isHidden ? 'ซ่อนอยู่' : 'ซ่อน'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={folderPrefsSaving}
+                            onClick={() => {
+                              const nextLock = isLocked ? null : { id: f.id, name: f.name, path: fullPath };
+                              const nextHidden = isLocked
+                                ? hiddenFolders
+                                : hiddenFolders.filter(h => h.id !== f.id && h.path !== fullPath);
+                              persistFolderPrefs(nextLock, nextHidden, isLocked ? `ปลดล็อค "${f.name}" แล้ว` : `ล็อคเฉพาะโฟลเดอร์ "${f.name}" แล้ว`);
+                            }}
+                            title={isLocked ? 'ปลดล็อคโฟลเดอร์นี้' : 'ล็อคให้เปิดเฉพาะโฟลเดอร์นี้'}
+                            className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-40 transition-colors ${
+                              isLocked
+                                ? 'bg-blue-900 border-blue-900 text-white hover:bg-blue-800'
+                                : 'bg-white border-slate-200 text-slate-600 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-900'
+                            }`}
+                          >
+                            <LockIcon className="w-3 h-3" />
+                            <span>{isLocked ? 'ล็อคอยู่' : 'ล็อค'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="p-8 text-center text-xs text-slate-400">
+                    {folderPickerQuery ? 'ไม่พบโฟลเดอร์ที่ค้นหา' : 'ไม่มีโฟลเดอร์ย่อยในระดับนี้'}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="shrink-0 px-4 py-2.5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
+                <span className="text-[10.5px] text-slate-500 truncate">
+                  แตะชื่อโฟลเดอร์เพื่อเปิดดูโฟลเดอร์ย่อย
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFolderPickerOpen(false)}
+                  className="shrink-0 h-8 px-4 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs font-semibold transition-colors"
+                >
+                  เสร็จสิ้น
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {adminModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm grid place-items-center p-4"
+          onClick={closeAdminModal}
+        >
+          <form
+            onSubmit={submitAdminPasscode}
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xs p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-900 grid place-items-center shrink-0">
+                <LockIcon className="w-4 h-4" />
+              </div>
+              <h2 className="font-bold text-sm sm:text-base text-slate-900">
+                {adminConfigured ? 'ใส่รหัสผ่าน' : 'ตั้งรหัสผ่าน'}
+              </h2>
+            </div>
+
+            <div className="space-y-2">
+              <input
+                type="password"
+                autoFocus
+                autoComplete="off"
+                aria-label="รหัสผ่าน"
+                className={fieldCls}
+                placeholder="รหัสผ่าน"
+                value={adminPasscodeInput}
+                onChange={e => setAdminPasscodeInput(e.target.value)}
+              />
+
+              {!adminConfigured && (
+                <input
+                  type="password"
+                  autoComplete="off"
+                  aria-label="ยืนยันรหัสผ่าน"
+                  className={fieldCls}
+                  placeholder="ยืนยันรหัสผ่าน"
+                  value={adminPasscodeConfirm}
+                  onChange={e => setAdminPasscodeConfirm(e.target.value)}
+                />
+              )}
+
+              {adminModalError && (
+                <p role="alert" className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">
+                  {adminModalError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={closeAdminModal}
+                disabled={adminBusy}
+                className={ghostBtn + ' h-9 px-3.5 text-xs'}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                disabled={adminBusy}
+                className={primaryBtn + ' h-9 px-4 text-xs'}
+              >
+                {adminBusy ? 'กำลังตรวจสอบ…' : 'ยืนยัน'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

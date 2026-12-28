@@ -1,5 +1,13 @@
+import crypto from 'node:crypto';
+import dns from 'node:dns';
 import { google } from 'googleapis';
 import { createClient } from '@supabase/supabase-js';
+
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {
+  // Ignore if unsupported in runtime
+}
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const escapeQ = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -18,6 +26,89 @@ export class ConfigError extends Error {
     this.status = 503;
   }
 }
+
+export class NetworkError extends Error {
+  status: number;
+  constructor(message: string) {
+    super(message);
+    this.name = 'NetworkError';
+    this.status = 503;
+  }
+}
+
+const errorText = (err: any): string =>
+  [
+    err?.name,
+    err?.code,
+    err?.message,
+    err?.details,
+    err?.cause?.name,
+    err?.cause?.code,
+    err?.cause?.message,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+// Connect-phase failures occur before the HTTP request reaches the server, so retrying any method is safe.
+const isConnectFailure = (err: any): boolean => {
+  const txt = errorText(err);
+  return /UND_ERR_CONNECT_TIMEOUT|ConnectTimeoutError|ECONNREFUSED|ENOTFOUND|EAI_AGAIN/i.test(txt);
+};
+
+export const isTransientNetworkError = (err: any): boolean => {
+  if (isConnectFailure(err)) return true;
+  const txt = errorText(err);
+  return /fetch failed|ECONNRESET|ETIMEDOUT|UND_ERR_SOCKET|UND_ERR_HEADERS_TIMEOUT|UND_ERR_BODY_TIMEOUT/i.test(txt);
+};
+
+const sleep = (ms: number, signal?: AbortSignal | null) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason || new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason || new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+
+const resilientSupabaseFetch: typeof fetch = async (input, init) => {
+  const method = String(
+    init?.method || (typeof input === 'object' && input !== null && 'method' in input ? (input as Request).method : 'GET')
+  ).toUpperCase();
+  const isIdempotent = method === 'GET' || method === 'HEAD';
+  const maxAttempts = 3;
+
+  let lastErr: any;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (init?.signal?.aborted) {
+      throw init.signal.reason || new DOMException('Aborted', 'AbortError');
+    }
+    try {
+      const res = await globalThis.fetch(input, init);
+      if (isIdempotent && attempt < maxAttempts && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        const delay = 250 * attempt + Math.floor(Math.random() * 150);
+        await sleep(delay, init?.signal);
+        continue;
+      }
+      return res;
+    } catch (err: any) {
+      lastErr = err;
+      if (init?.signal?.aborted || err?.name === 'AbortError') throw err;
+      const canRetry = attempt < maxAttempts && (isConnectFailure(err) || (isIdempotent && isTransientNetworkError(err)));
+      if (!canRetry) throw err;
+      const delay = 250 * attempt + Math.floor(Math.random() * 150);
+      await sleep(delay, init?.signal);
+    }
+  }
+  throw lastErr;
+};
 
 const stripEnvQuotes = (raw?: string): string => {
   let v = String(raw ?? '').trim();
@@ -103,7 +194,10 @@ export const db = () => {
       throw new ConfigError(`ยังไม่ได้ตั้งค่า ${missing.join(', ')} ใน environment variables`);
     }
     try {
-      cachedDb = createClient(url, key);
+      cachedDb = createClient(url, key, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { fetch: resilientSupabaseFetch },
+      });
     } catch (e: any) {
       throw new ConfigError(e?.message || 'ค่า SUPABASE_URL หรือ SUPABASE_SERVICE_KEY ไม่ถูกต้อง');
     }
@@ -134,21 +228,43 @@ export const check = ({ error, data }) => {
         'ค่า SUPABASE_SERVICE_KEY หรือ SUPABASE_URL ไม่ถูกต้อง (กรุณาคัดลอกค่าจริงจาก Supabase Dashboard โดยไม่มีอักขระ • หรือช่องว่าง)'
       );
     }
+    if (isTransientNetworkError(error)) {
+      throw new NetworkError('ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว (หมดเวลาการเชื่อมต่อ) กรุณาลองใหม่อีกครั้ง');
+    }
     throw error;
   }
   return data;
 };
 
-export async function findUser(username, password) {
+const USER_CACHE_TTL = 15 * 1000;
+const userCache = new Map<string, { row: any; exp: number }>();
+
+export function invalidateUserCache(username?: string) {
+  if (username) userCache.delete(username);
+  else userCache.clear();
+}
+
+export async function findUser(username, password, opts?: { bypassCache?: boolean }) {
   if (!username || !password) return null;
-  const user = check(
-    await db()
-      .from('users')
-      .select('*')
-      .eq('username', username)
-      .eq('active', true)
-      .maybeSingle()
-  );
+  let user: any;
+  const cached = !opts?.bypassCache ? userCache.get(username) : undefined;
+  if (cached && cached.exp > Date.now()) {
+    user = cached.row;
+  } else {
+    user = check(
+      await db()
+        .from('users')
+        .select('*')
+        .eq('username', username)
+        .eq('active', true)
+        .maybeSingle()
+    );
+    if (user) {
+      userCache.set(username, { row: user, exp: Date.now() + USER_CACHE_TTL });
+    } else {
+      userCache.delete(username);
+    }
+  }
   if (!user || user.password !== password) return null;
   if (!user.name || !['HEAD', 'PCQI'].includes(user.role)) return null;
   const fullName = [user.first_name, user.last_name].map(s => (s || '').trim()).filter(Boolean).join(' ');
@@ -271,4 +387,228 @@ export async function lock(fileId, owner, name) {
   const mine = check(await s.from('locks').update(row).eq('file_id', fileId).eq('owner', owner).select());
   if (mine.length) return null;
   return check(await s.from('locks').select('name').eq('file_id', fileId).maybeSingle())?.name || 'ผู้ใช้อื่น';
+}
+
+export interface FolderPrefItem {
+  id: string;
+  name: string;
+  path: string;
+}
+
+export interface GlobalFolderPrefs {
+  lockedFolder: FolderPrefItem | null;
+  hiddenFolders: FolderPrefItem[];
+}
+
+export function normalizeFolderPath(raw?: string | null): string {
+  return String(raw || '')
+    .split('/')
+    .map(s => s.trim())
+    .filter(Boolean)
+    .join(' / ');
+}
+
+export function pathMatchesOrChild(targetPath: string, rulePath: string): boolean {
+  const t = normalizeFolderPath(targetPath);
+  const r = normalizeFolderPath(rulePath);
+  if (!t || !r) return false;
+  return t === r || t.startsWith(`${r} / `);
+}
+
+export function sanitizeFolderPrefItem(raw: any): FolderPrefItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').trim().slice(0, 128);
+  const name = String(raw.name || '').trim().slice(0, 120);
+  if (!id || !name) return null;
+  const path = normalizeFolderPath(raw.path || name).slice(0, 300);
+  return { id, name, path };
+}
+
+export function normalizeGlobalFolderPrefs(raw: any): GlobalFolderPrefs {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const lockedFolder = sanitizeFolderPrefItem(obj.lockedFolder);
+  const rawHidden = Array.isArray(obj.hiddenFolders) ? obj.hiddenFolders : [];
+  const seen = new Set<string>();
+  const hiddenFolders: FolderPrefItem[] = [];
+  for (const h of rawHidden) {
+    const item = sanitizeFolderPrefItem(h);
+    if (!item || seen.has(item.id)) continue;
+    if (lockedFolder && (item.id === lockedFolder.id || (item.path && lockedFolder.path && item.path === lockedFolder.path))) {
+      continue;
+    }
+    seen.add(item.id);
+    hiddenFolders.push(item);
+    if (hiddenFolders.length >= 50) break;
+  }
+  return { lockedFolder, hiddenFolders };
+}
+
+export const GLOBAL_PREFS_USER = '__global__';
+const GLOBAL_PREFS_KEY = '__folder_prefs__';
+const ADMIN_AUTH_KEY = '__admin_auth__';
+const GLOBAL_PREFS_TTL = 15 * 1000;
+let globalFolderPrefsCache: { data: GlobalFolderPrefs; exp: number } | null = null;
+
+export async function getGlobalFolderPrefs(force = false): Promise<GlobalFolderPrefs> {
+  if (!force && globalFolderPrefsCache && globalFolderPrefsCache.exp > Date.now()) {
+    return globalFolderPrefsCache.data;
+  }
+  const row = check(
+    await db()
+      .from('sig_positions')
+      .select('presets')
+      .eq('username', GLOBAL_PREFS_USER)
+      .eq('folder_id', GLOBAL_PREFS_KEY)
+      .maybeSingle()
+  );
+  const data = normalizeGlobalFolderPrefs(row?.presets);
+  globalFolderPrefsCache = { data, exp: Date.now() + GLOBAL_PREFS_TTL };
+  return data;
+}
+
+export async function saveGlobalFolderPrefs(raw: {
+  lockedFolder?: any;
+  hiddenFolders?: any;
+}): Promise<GlobalFolderPrefs> {
+  const normalized = normalizeGlobalFolderPrefs(raw);
+  check(
+    await db()
+      .from('sig_positions')
+      .upsert(
+        {
+          username: GLOBAL_PREFS_USER,
+          folder_id: GLOBAL_PREFS_KEY,
+          presets: normalized,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'username,folder_id' }
+      )
+  );
+  globalFolderPrefsCache = { data: normalized, exp: Date.now() + GLOBAL_PREFS_TTL };
+  return normalized;
+}
+
+const ADMIN_TOKEN_SECRET = stripEnvQuotes(process.env.ADMIN_SESSION_SECRET) || crypto.randomBytes(32).toString('hex');
+export const ADMIN_TOKEN_TTL_MS = 30 * 60 * 1000;
+
+function scryptHashPasscode(passcode: string, saltHex?: string) {
+  const salt = saltHex || crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(passcode, salt, 64).toString('hex');
+  return { salt, hash: derived };
+}
+
+function timingSafeHexEqual(aHex: string, bHex: string): boolean {
+  const aBuf = Buffer.from(aHex, 'hex');
+  const bBuf = Buffer.from(bHex, 'hex');
+  if (aBuf.length === 0 || aBuf.length !== bBuf.length) return false;
+  return crypto.timingSafeEqual(aBuf, bBuf);
+}
+
+function verifyEnvPasscode(input: string, configured: string): boolean {
+  const a = crypto.createHash('sha256').update(input, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(configured, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+export async function getAdminPasscodeState(): Promise<
+  | { configured: true; source: 'env'; envPasscode: string }
+  | { configured: true; source: 'claimed'; salt: string; hash: string }
+  | { configured: false; source: 'none' }
+> {
+  const envPasscode = stripEnvQuotes(process.env.ADMIN_PASSCODE);
+  if (envPasscode) {
+    return { configured: true, source: 'env', envPasscode };
+  }
+  const row = check(
+    await db()
+      .from('sig_positions')
+      .select('presets')
+      .eq('username', GLOBAL_PREFS_USER)
+      .eq('folder_id', ADMIN_AUTH_KEY)
+      .maybeSingle()
+  );
+  const rec = row?.presets;
+  if (rec && typeof rec === 'object' && typeof rec.salt === 'string' && typeof rec.hash === 'string' && rec.salt && rec.hash) {
+    return { configured: true, source: 'claimed', salt: rec.salt, hash: rec.hash };
+  }
+  return { configured: false, source: 'none' };
+}
+
+export async function claimAdminPasscode(passcode: string): Promise<{ ok: boolean; alreadyConfigured?: boolean }> {
+  const state = await getAdminPasscodeState();
+  if (state.configured) {
+    return { ok: false, alreadyConfigured: true };
+  }
+  const { salt, hash } = scryptHashPasscode(passcode);
+  const { error } = await db()
+    .from('sig_positions')
+    .insert({
+      username: GLOBAL_PREFS_USER,
+      folder_id: ADMIN_AUTH_KEY,
+      presets: { salt, hash },
+      updated_at: new Date().toISOString(),
+    });
+  if (error) {
+    if (error.code === '23505') return { ok: false, alreadyConfigured: true };
+    throw error;
+  }
+  return { ok: true };
+}
+
+export async function verifyAdminPasscode(passcode: string): Promise<{ valid: boolean; configured: boolean }> {
+  const state = await getAdminPasscodeState();
+  if (!state.configured) return { valid: false, configured: false };
+  if (state.source === 'env') {
+    return { valid: verifyEnvPasscode(passcode, state.envPasscode), configured: true };
+  }
+  const { hash } = scryptHashPasscode(passcode, state.salt);
+  return { valid: timingSafeHexEqual(hash, state.hash), configured: true };
+}
+
+export function issueAdminToken(username: string): string {
+  const payload = Buffer.from(JSON.stringify({ u: username, exp: Date.now() + ADMIN_TOKEN_TTL_MS }), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifyAdminToken(token: string | undefined, username: string): boolean {
+  if (!token || !username) return false;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return false;
+  const payload = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!payload || !sig) return false;
+  const expectedSig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return parsed?.u === username && Number(parsed?.exp) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+const adminAttemptMap = new Map<string, { count: number; lockUntil: number }>();
+
+export function checkAdminRateLimit(key: string): number {
+  const rec = adminAttemptMap.get(key);
+  if (!rec) return 0;
+  if (rec.lockUntil > Date.now()) {
+    return Math.ceil((rec.lockUntil - Date.now()) / 1000);
+  }
+  if (rec.lockUntil > 0) adminAttemptMap.delete(key);
+  return 0;
+}
+
+export function recordAdminFailure(key: string) {
+  const prev = adminAttemptMap.get(key);
+  const count = (prev?.count || 0) + 1;
+  const lockUntil = count >= 5 ? Date.now() + 5 * 60 * 1000 : 0;
+  adminAttemptMap.set(key, { count, lockUntil });
+}
+
+export function clearAdminFailures(key: string) {
+  adminAttemptMap.delete(key);
 }

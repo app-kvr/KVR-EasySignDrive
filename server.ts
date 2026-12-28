@@ -16,6 +16,22 @@ import {
   findUser,
   check,
   getMissingSupabaseEnv,
+  isTransientNetworkError,
+  invalidateUserCache,
+  getGlobalFolderPrefs,
+  saveGlobalFolderPrefs,
+  getAdminPasscodeState,
+  claimAdminPasscode,
+  verifyAdminPasscode,
+  issueAdminToken,
+  verifyAdminToken,
+  checkAdminRateLimit,
+  recordAdminFailure,
+  clearAdminFailures,
+  FolderPrefItem,
+  normalizeFolderPath,
+  pathMatchesOrChild,
+  ADMIN_TOKEN_TTL_MS,
 } from './lib/server';
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
@@ -185,7 +201,15 @@ async function scanAllDrivePdfs(force = false) {
 }
 
 const sendErr = (res: Response, err: any, fallback: string) => {
-  if (err?.status === 503) return res.status(503).json({ error: err.message });
+  if (err?.status === 503) {
+    if (err?.name === 'NetworkError') console.warn(err.message);
+    return res.status(503).json({ error: err.message });
+  }
+  if (isTransientNetworkError(err)) {
+    const message = 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว (หมดเวลาการเชื่อมต่อ) กรุณาลองใหม่อีกครั้ง';
+    console.warn(message, err?.cause?.code || err?.code || err?.message);
+    return res.status(503).json({ error: message });
+  }
   console.error(err);
   return res.status(500).json({ error: err?.message || fallback });
 };
@@ -214,13 +238,20 @@ async function start() {
       check(await db().from('users').select('id').limit(1));
       return res.json({ ok: true, configured: true });
     } catch (e: any) {
-      if (e?.status === 503) {
+      if (e?.name === 'ConfigError') {
         return res.json({
           ok: false,
           configured: false,
           missing: getMissingSupabaseEnv(),
           error: e.message,
         });
+      }
+      if (e?.status === 503 || isTransientNetworkError(e)) {
+        const message = e?.status === 503
+          ? e.message
+          : 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว (หมดเวลาการเชื่อมต่อ) กรุณาลองใหม่อีกครั้ง';
+        console.warn('/api/health network timeout:', e?.cause?.code || e?.code || e?.message);
+        return res.status(503).json({ ok: false, configured: true, error: message });
       }
       console.error(e);
       return res.status(500).json({ ok: false, configured: true, error: e?.message || 'error' });
@@ -231,11 +262,126 @@ async function start() {
   app.post('/api/auth', async (req, res) => {
     try {
       const { username, password } = req.body || {};
-      const user = await findUser(String(username || '').trim(), String(password || ''));
+      const user = await findUser(String(username || '').trim(), String(password || ''), { bypassCache: true });
       if (!user) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
-      return res.json(user);
+      const [folderPrefs, adminState] = await Promise.all([
+        getGlobalFolderPrefs().catch(() => ({ lockedFolder: null, hiddenFolders: [] })),
+        getAdminPasscodeState().catch(() => ({ configured: false as const })),
+      ]);
+      return res.json({
+        ...user,
+        folderPrefs,
+        adminConfigured: adminState.configured,
+      });
     } catch (e) {
       return sendErr(res, e, 'ตรวจสอบผู้ใช้ไม่สำเร็จ');
+    }
+  });
+
+  // GET /api/folder-prefs (การตั้งค่าโฟลเดอร์ส่วนกลางที่แอดมินจัดการ)
+  app.get('/api/folder-prefs', async (req, res) => {
+    try {
+      const auth = await authFromReq(req);
+      if (!auth) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+      const [prefs, adminState] = await Promise.all([
+        getGlobalFolderPrefs(),
+        getAdminPasscodeState(),
+      ]);
+      return res.json({
+        lockedFolder: prefs.lockedFolder,
+        hiddenFolders: prefs.hiddenFolders,
+        adminConfigured: adminState.configured,
+      });
+    } catch (e) {
+      return sendErr(res, e, 'โหลดการตั้งค่าโฟลเดอร์ไม่สำเร็จ');
+    }
+  });
+
+  // POST /api/admin/setup (ตั้งค่ารหัสผ่านแอดมินครั้งแรก เมื่อยังไม่ได้ตั้งค่า ADMIN_PASSCODE ใน env/DB)
+  app.post('/api/admin/setup', async (req, res) => {
+    try {
+      const auth = await authFromReq(req);
+      if (!auth) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+      const rateKey = `admin:${auth.username}`;
+      const waitSec = checkAdminRateLimit(rateKey);
+      if (waitSec > 0) {
+        return res.status(429).json({
+          error: `ใส่รหัสผ่านผิดหลายครั้ง กรุณารอ ${waitSec} วินาทีแล้วลองใหม่`,
+          retryAfter: waitSec,
+        });
+      }
+      const passcode = String(req.body?.passcode ?? '').trim();
+      if (passcode.length < 4 || passcode.length > 64) {
+        return res.status(400).json({ error: 'รหัสผ่านแอดมินต้องมีความยาว 4–64 ตัวอักษร' });
+      }
+      const claimed = await claimAdminPasscode(passcode);
+      if (!claimed.ok && claimed.alreadyConfigured) {
+        return res.status(409).json({ error: 'รหัสผ่านแอดมินถูกตั้งค่าไว้แล้ว กรุณาใส่รหัสผ่านแอดมินเพื่อยืนยัน' });
+      }
+      clearAdminFailures(rateKey);
+      const adminToken = issueAdminToken(auth.username);
+      return res.json({ ok: true, adminToken, expiresInMs: ADMIN_TOKEN_TTL_MS });
+    } catch (e) {
+      return sendErr(res, e, 'ตั้งค่ารหัสผ่านแอดมินไม่สำเร็จ');
+    }
+  });
+
+  // POST /api/admin/verify (ตรวจสอบรหัสผ่านแอดมินและออกโทเค็นชั่วคราว)
+  app.post('/api/admin/verify', async (req, res) => {
+    try {
+      const auth = await authFromReq(req);
+      if (!auth) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+      const rateKey = `admin:${auth.username}`;
+      const waitSec = checkAdminRateLimit(rateKey);
+      if (waitSec > 0) {
+        return res.status(429).json({
+          error: `ใส่รหัสผ่านผิดหลายครั้ง กรุณารอ ${waitSec} วินาทีแล้วลองใหม่`,
+          retryAfter: waitSec,
+        });
+      }
+      const passcode = String(req.body?.passcode ?? '').trim();
+      if (!passcode) {
+        return res.status(400).json({ error: 'กรุณากรอกรหัสผ่านแอดมิน' });
+      }
+      const result = await verifyAdminPasscode(passcode);
+      if (!result.configured) {
+        return res.status(400).json({ error: 'ยังไม่ได้ตั้งค่ารหัสผ่านแอดมิน', needsSetup: true });
+      }
+      if (!result.valid) {
+        recordAdminFailure(rateKey);
+        return res.status(401).json({ error: 'รหัสผ่านแอดมินไม่ถูกต้อง' });
+      }
+      clearAdminFailures(rateKey);
+      const adminToken = issueAdminToken(auth.username);
+      return res.json({ ok: true, adminToken, expiresInMs: ADMIN_TOKEN_TTL_MS });
+    } catch (e) {
+      return sendErr(res, e, 'ตรวจสอบรหัสผ่านแอดมินไม่สำเร็จ');
+    }
+  });
+
+  // PUT /api/admin/folder-prefs (บันทึกการล็อค/ซ่อนโฟลเดอร์ส่วนกลาง — เฉพาะผู้ยืนยันสิทธิ์แอดมิน)
+  app.put('/api/admin/folder-prefs', async (req, res) => {
+    try {
+      const auth = await authFromReq(req);
+      if (!auth) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+      if (!verifyAdminToken(req.get('x-admin-token'), auth.username)) {
+        return res.status(403).json({
+          error: 'สิทธิ์แอดมินหมดอายุหรือยังไม่ได้ยืนยัน กรุณาใส่รหัสผ่านแอดมินใหม่',
+          adminAuthRequired: true,
+        });
+      }
+      const body = req.body || {};
+      const saved = await saveGlobalFolderPrefs({
+        lockedFolder: 'lockedFolder' in body ? body.lockedFolder : null,
+        hiddenFolders: Array.isArray(body.hiddenFolders) ? body.hiddenFolders : [],
+      });
+      return res.json({
+        ok: true,
+        lockedFolder: saved.lockedFolder,
+        hiddenFolders: saved.hiddenFolders,
+      });
+    } catch (e) {
+      return sendErr(res, e, 'บันทึกการตั้งค่าโฟลเดอร์ไม่สำเร็จ');
     }
   });
 
@@ -248,7 +394,7 @@ async function start() {
       const sb = db();
       const [sigsRes, rejRes, driveScan] = await Promise.all([
         sb.from('signatures').select('file_id,name,role,page,signed_at').order('signed_at', { ascending: false }).limit(5000),
-        sb.from('rejections').select('id', { count: 'exact', head: true }),
+        sb.from('rejections').select('file_id').limit(5000),
         scanAllDrivePdfs().catch(err => {
           console.error('pending scan error:', err?.message || err);
           return sharedDriveCache;
@@ -256,8 +402,11 @@ async function start() {
       ]);
 
       const sigs = check(sigsRes) || [];
-      if (rejRes.error) throw rejRes.error;
-      const rejectedCount = rejRes.count || 0;
+      const rejRows = check(rejRes) || [];
+      const rejectedFileIds = new Set<string>(
+        rejRows.map((r: any) => String(r?.file_id || '')).filter(Boolean)
+      );
+      const rejectedCount = rejectedFileIds.size;
       const pendingPdfIds = driveScan.pendingIds;
       const driveFileById = new Map((driveScan.files || []).map(f => [f.id, f]));
 
@@ -279,7 +428,7 @@ async function start() {
 
       let unsignedCount = 0;
       for (const pdfId of pendingPdfIds) {
-        if (!byFile.has(pdfId)) unsignedCount++;
+        if (!byFile.has(pdfId) && !rejectedFileIds.has(pdfId)) unsignedCount++;
       }
 
       let waitingHeadPartial = 0;
@@ -288,6 +437,7 @@ async function start() {
       const pendingItems: Array<{ id: string; roles: string[]; waitingFor: string; lastAt: string; lastBy: string }> = [];
 
       for (const [fileId, info] of byFile.entries()) {
+        if (rejectedFileIds.has(fileId)) continue;
         const hasHead = info.roles.has('HEAD');
         const hasPcqi = info.roles.has('PCQI');
         if (hasHead && hasPcqi) {
@@ -390,44 +540,44 @@ async function start() {
       const curYearNum = Number(curBkk.slice(0, 4)) || new Date().getFullYear();
       const curMonthNum = Number(curBkk.slice(5, 7)) || (new Date().getMonth() + 1);
 
-      const weeklyActivity: Array<{ date: string; head: number; pcqi: number; total: number }> = [];
-      const weeklyBuckets = new Map<string, { headFiles: Set<string>; pcqiFiles: Set<string>; anyFiles: Set<string> }>();
-      for (let offset = 6; offset >= 0; offset--) {
-        const dStr = toBangkokDate(new Date(nowMs - offset * 86_400_000).toISOString());
-        if (dStr && !weeklyBuckets.has(dStr)) {
-          weeklyBuckets.set(dStr, { headFiles: new Set(), pcqiFiles: new Set(), anyFiles: new Set() });
-          weeklyActivity.push({ date: dStr, head: 0, pcqi: 0, total: 0 });
-        }
+      const curMonthStr = String(curMonthNum).padStart(2, '0');
+      const daysInCurMonth = new Date(Date.UTC(curYearNum, curMonthNum, 0)).getUTCDate();
+
+      const monthDaysActivity: Array<{ date: string; head: number; pcqi: number; total: number }> = [];
+      const monthDayBuckets = new Map<string, { headFiles: Set<string>; pcqiFiles: Set<string>; anyFiles: Set<string> }>();
+      for (let day = 1; day <= daysInCurMonth; day++) {
+        const dStr = `${curYearNum}-${curMonthStr}-${String(day).padStart(2, '0')}`;
+        monthDayBuckets.set(dStr, { headFiles: new Set(), pcqiFiles: new Set(), anyFiles: new Set() });
+        monthDaysActivity.push({ date: dStr, head: 0, pcqi: 0, total: 0 });
       }
 
       const monthlyActivity: Array<{ date: string; head: number; pcqi: number; total: number }> = [];
       const monthBuckets = new Map<string, { headFiles: Set<string>; pcqiFiles: Set<string>; anyFiles: Set<string> }>();
-      for (let offset = 5; offset >= 0; offset--) {
-        const dt = new Date(Date.UTC(curYearNum, curMonthNum - 1 - offset, 15));
-        const ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
-        if (!monthBuckets.has(ym)) {
-          monthBuckets.set(ym, { headFiles: new Set(), pcqiFiles: new Set(), anyFiles: new Set() });
-          monthlyActivity.push({ date: ym, head: 0, pcqi: 0, total: 0 });
-        }
+      for (let month = 1; month <= 12; month++) {
+        const ym = `${curYearNum}-${String(month).padStart(2, '0')}`;
+        monthBuckets.set(ym, { headFiles: new Set(), pcqiFiles: new Set(), anyFiles: new Set() });
+        monthlyActivity.push({ date: ym, head: 0, pcqi: 0, total: 0 });
       }
 
-      const yearlyActivity: Array<{ date: string; head: number; pcqi: number; total: number }> = [];
-      const yearBuckets = new Map<string, { headFiles: Set<string>; pcqiFiles: Set<string>; anyFiles: Set<string> }>();
-      for (let offset = 4; offset >= 0; offset--) {
-        const yr = String(curYearNum - offset);
-        if (!yearBuckets.has(yr)) {
-          yearBuckets.set(yr, { headFiles: new Set(), pcqiFiles: new Set(), anyFiles: new Set() });
-          yearlyActivity.push({ date: yr, head: 0, pcqi: 0, total: 0 });
-        }
-      }
+      const yearDayBuckets = new Map<string, { headFiles: Set<string>; pcqiFiles: Set<string>; anyFiles: Set<string> }>();
+      const curYearPrefix = `${curYearNum}-`;
 
       for (const s of sigs) {
         const dStr = toBangkokDate(s.signed_at);
         if (!dStr) continue;
+        if (dStr.startsWith(curYearPrefix)) {
+          let yb = yearDayBuckets.get(dStr);
+          if (!yb) {
+            yb = { headFiles: new Set(), pcqiFiles: new Set(), anyFiles: new Set() };
+            yearDayBuckets.set(dStr, yb);
+          }
+          yb.anyFiles.add(s.file_id);
+          if (s.role === 'HEAD') yb.headFiles.add(s.file_id);
+          else if (s.role === 'PCQI') yb.pcqiFiles.add(s.file_id);
+        }
         const targets = [
-          weeklyBuckets.get(dStr),
+          monthDayBuckets.get(dStr),
           monthBuckets.get(dStr.slice(0, 7)),
-          yearBuckets.get(dStr.slice(0, 4)),
         ];
         for (const b of targets) {
           if (!b) continue;
@@ -436,8 +586,16 @@ async function start() {
           else if (s.role === 'PCQI') b.pcqiFiles.add(s.file_id);
         }
       }
-      for (const row of weeklyActivity) {
-        const b = weeklyBuckets.get(row.date)!;
+      const yearDailyCounts: Record<string, { head: number; pcqi: number; total: number }> = {};
+      for (const [dStr, b] of yearDayBuckets.entries()) {
+        yearDailyCounts[dStr] = {
+          head: b.headFiles.size,
+          pcqi: b.pcqiFiles.size,
+          total: b.anyFiles.size,
+        };
+      }
+      for (const row of monthDaysActivity) {
+        const b = monthDayBuckets.get(row.date)!;
         row.head = b.headFiles.size;
         row.pcqi = b.pcqiFiles.size;
         row.total = b.anyFiles.size;
@@ -448,12 +606,10 @@ async function start() {
         row.pcqi = b.pcqiFiles.size;
         row.total = b.anyFiles.size;
       }
-      for (const row of yearlyActivity) {
-        const b = yearBuckets.get(row.date)!;
-        row.head = b.headFiles.size;
-        row.pcqi = b.pcqiFiles.size;
-        row.total = b.anyFiles.size;
-      }
+
+      const headSignedDocs = completed + waitingPcqiPartial;
+      const pcqiSignedDocs = completed + waitingHeadPartial;
+      const totalDocs = unsignedCount + waitingHeadPartial + waitingPcqiPartial + completed + rejectedCount;
 
       return res.json({
         waitingHead,
@@ -465,15 +621,18 @@ async function start() {
         myPartialPending,
         completed,
         rejectedCount,
+        headSignedDocs,
+        pcqiSignedDocs,
+        totalDocs,
         totalSignatures: sigs.length,
         mySignedCount,
         mySignedDocs: mySignedFileIds.size,
         totalSignedEvents: signedEventKeys.size,
         pendingFiles,
         recent,
-        weeklyActivity,
+        monthDaysActivity,
         monthlyActivity,
-        yearlyActivity,
+        yearDailyCounts,
       });
     } catch (e) {
       return sendErr(res, e, 'โหลดข้อมูลสรุปไม่สำเร็จ');
@@ -508,9 +667,12 @@ async function start() {
         if (!rejByFile.has(r.file_id)) rejByFile.set(r.file_id, r);
       }
 
+      const { lockedFolder, hiddenFolders } = await getGlobalFolderPrefs();
       const dayMap = new Map<string, { date: string; total: number; signedCount: number; rejectedCount: number; files: any[] }>();
       for (const f of driveScan.files) {
         if (!f.date) continue;
+        if (lockedFolder?.path && !pathMatchesOrChild(f.folderPath, lockedFolder.path)) continue;
+        if (hiddenFolders.some(h => h.path && pathMatchesOrChild(f.folderPath, h.path))) continue;
         if (!dayMap.has(f.date)) {
           dayMap.set(f.date, { date: f.date, total: 0, signedCount: 0, rejectedCount: 0, files: [] });
         }
@@ -552,6 +714,86 @@ async function start() {
     }
   });
 
+  // GET /api/pending-files
+  app.get('/api/pending-files', async (req, res) => {
+    try {
+      const auth = await authFromReq(req);
+      if (!auth) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+
+      const force = req.query.refresh === '1';
+      const limit = Math.min(Math.max(Number(req.query.limit) || 1000, 1), 1000);
+
+      const [driveScan, sigsRes, rejRes, folderPrefs] = await Promise.all([
+        scanAllDrivePdfs(force).catch(err => {
+          console.error('pending-files drive scan error:', err?.message || err);
+          if (sharedDriveCache.files.length > 0) return sharedDriveCache;
+          throw err;
+        }),
+        db().from('signatures').select('file_id,role').limit(5000),
+        db().from('rejections').select('file_id').limit(2000),
+        getGlobalFolderPrefs(),
+      ]);
+
+      const sigs = check(sigsRes) || [];
+      const rejs = check(rejRes) || [];
+      const { lockedFolder, hiddenFolders } = folderPrefs;
+
+      const rolesByFile = new Map<string, Set<string>>();
+      for (const s of sigs) {
+        if (!s?.file_id) continue;
+        if (!rolesByFile.has(s.file_id)) rolesByFile.set(s.file_id, new Set());
+        if (s.role) rolesByFile.get(s.file_id)!.add(s.role);
+      }
+      const rejectedIds = new Set<string>(
+        rejs.map((r: any) => String(r?.file_id || '')).filter(Boolean)
+      );
+
+      const matched: Array<{
+        id: string;
+        name: string;
+        parentId: string;
+        folderPath: string;
+        roles: string[];
+        status: 'pending';
+        modifiedTime?: string;
+      }> = [];
+
+      for (const f of driveScan.files || []) {
+        if (f.bucket !== 'pending') continue;
+        if (rejectedIds.has(f.id)) continue;
+        if (lockedFolder?.path && !pathMatchesOrChild(f.folderPath, lockedFolder.path)) continue;
+        if (hiddenFolders.some(h => h.path && pathMatchesOrChild(f.folderPath, h.path))) continue;
+        const roles = [...(rolesByFile.get(f.id) || [])];
+        if (roles.includes('HEAD') && roles.includes('PCQI')) continue;
+        if ((auth.role === 'HEAD' || auth.role === 'PCQI') && roles.includes(auth.role)) continue;
+        matched.push({
+          id: f.id,
+          name: f.name,
+          parentId: f.parentId,
+          folderPath: f.folderPath || '',
+          roles,
+          status: 'pending',
+          modifiedTime: f.modifiedTime,
+        });
+      }
+
+      matched.sort((a, b) => {
+        const aPartial = a.roles.length > 0 ? 0 : 1;
+        const bPartial = b.roles.length > 0 ? 0 : 1;
+        if (aPartial !== bPartial) return aPartial - bPartial;
+        return a.name.localeCompare(b.name, 'th');
+      });
+
+      return res.json({
+        total: matched.length,
+        files: matched.slice(0, limit),
+      });
+    } catch (e: any) {
+      console.error('GET /api/pending-files error:', e?.message || e);
+      return sendErr(res, e, 'ดึงเอกสารรอตรวจไม่สำเร็จ');
+    }
+  });
+
   // GET /api/files
   app.get('/api/files', async (req, res) => {
     try {
@@ -586,40 +828,89 @@ async function start() {
             : { id: pending, name: 'PDF' };
       const rootId = rootInfo.id;
 
-      let currentId = requestedId || rootId;
-      let trail = await getTrailUnder(currentId, rootId);
+      const wantIncludeHidden = req.query.includeHidden === '1';
+      if (wantIncludeHidden && !verifyAdminToken(req.get('x-admin-token'), auth.username)) {
+        return res.status(403).json({
+          error: 'สิทธิ์แอดมินหมดอายุหรือยังไม่ได้ยืนยัน กรุณาใส่รหัสผ่านแอดมินใหม่',
+          adminAuthRequired: true,
+        });
+      }
+      const includeHidden = wantIncludeHidden;
+      const { lockedFolder, hiddenFolders } = includeHidden
+        ? { lockedFolder: null as FolderPrefItem | null, hiddenFolders: [] as FolderPrefItem[] }
+        : await getGlobalFolderPrefs();
+      const hiddenIds = new Set(hiddenFolders.map(h => h.id));
+      const hiddenPaths = hiddenFolders.map(h => h.path).filter(Boolean);
+
+      const resolveMirrorFolder = async (segRaw: string) => {
+        const segments = segRaw ? segRaw.split('/').map(s => s.trim()).filter(Boolean) : [];
+        if (!segments.length) return { id: rootId, trail: [] as Array<{ id: string; name: string }>, missing: false, segments };
+        let probeId = rootId;
+        const foundTrail: Array<{ id: string; name: string }> = [];
+        for (const seg of segments) {
+          const escaped = seg.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          const { data } = await drive().files.list({
+            q: `'${probeId}' in parents and mimeType='${FOLDER_MIME}' and name='${escaped}' and trashed=false`,
+            fields: 'files(id,name)',
+            pageSize: 1,
+            supportsAllDrives: true,
+            includeItemsFromAllDrives: true,
+          });
+          const hit = data.files?.[0];
+          if (!hit || !hit.id || !hit.name) {
+            return { id: rootId, trail: [] as Array<{ id: string; name: string }>, missing: true, segments };
+          }
+          cacheMeta(hit.id, hit.name, [probeId]);
+          foundTrail.push({ id: hit.id, name: hit.name });
+          probeId = hit.id;
+        }
+        return { id: probeId, trail: foundTrail.slice(0, -1), missing: false, segments };
+      };
+
+      let effectiveRootId = rootId;
+      let lockedRootActive = false;
+      if (lockedFolder) {
+        lockedRootActive = true;
+        if (rootId === pending) {
+          const validLock = await getTrailUnder(lockedFolder.id, pending);
+          if (validLock !== null) effectiveRootId = lockedFolder.id;
+          else lockedRootActive = false;
+        } else if (lockedFolder.path) {
+          const resolvedLock = await resolveMirrorFolder(lockedFolder.path);
+          if (resolvedLock.missing) {
+            const segments = lockedFolder.path.split('/').map(s => s.trim()).filter(Boolean);
+            return res.json({
+              currentId: rootId,
+              breadcrumbs: [{ id: `missing_lock_${rootId}`, name: lockedFolder.name || segments[segments.length - 1] || rootInfo.name }],
+              folders: [],
+              files: [],
+              nextPageToken: null,
+              mirrorMissing: true,
+              lockedFolderActive: true,
+            });
+          }
+          effectiveRootId = resolvedLock.id;
+        } else {
+          lockedRootActive = false;
+        }
+      }
+
+      const activeRootId = lockedRootActive ? effectiveRootId : rootId;
+      let currentId = requestedId || activeRootId;
+      let trail = await getTrailUnder(currentId, activeRootId);
       let mirrorMissing = false;
       if (trail === null) {
         const mirrorRaw = String(req.query.mirrorPath || '');
-        const segments = mirrorRaw ? mirrorRaw.split('/').map(s => s.trim()).filter(Boolean) : [];
-        if (segments.length) {
-          let probeId = rootId;
-          const foundTrail: Array<{ id: string; name: string }> = [];
-          for (const seg of segments) {
-            const escaped = seg.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            const { data } = await drive().files.list({
-              q: `'${probeId}' in parents and mimeType='${FOLDER_MIME}' and name='${escaped}' and trashed=false`,
-              fields: 'files(id,name)',
-              pageSize: 1,
-              supportsAllDrives: true,
-              includeItemsFromAllDrives: true,
-            });
-            const hit = data.files?.[0];
-            if (!hit || !hit.id || !hit.name) {
-              mirrorMissing = true;
-              break;
-            }
-            cacheMeta(hit.id, hit.name, [probeId]);
-            foundTrail.push({ id: hit.id, name: hit.name });
-            probeId = hit.id;
-          }
-          if (!mirrorMissing) {
-            currentId = probeId;
-            trail = foundTrail.slice(0, -1);
+        if (!lockedRootActive && mirrorRaw) {
+          const resolved = await resolveMirrorFolder(mirrorRaw);
+          if (!resolved.missing) {
+            currentId = resolved.id;
+            trail = resolved.trail;
           } else {
+            mirrorMissing = true;
             const fallbackBreadcrumbs = [
               { id: rootId, name: rootInfo.name },
-              ...segments.map((name, idx) => ({ id: `missing_${idx}_${name}`, name })),
+              ...resolved.segments.map((name, idx) => ({ id: `missing_${idx}_${name}`, name })),
             ];
             return res.json({
               currentId: rootId,
@@ -628,19 +919,46 @@ async function start() {
               files: [],
               nextPageToken: null,
               mirrorMissing: true,
+              lockedFolderActive: false,
             });
           }
         } else {
-          currentId = rootId;
+          currentId = activeRootId;
           trail = [];
         }
       }
 
-      const breadcrumbs = [{ id: rootId, name: rootInfo.name }, ...trail];
-      if (currentId !== rootId) {
+      const rootCrumbName = lockedRootActive && lockedFolder ? lockedFolder.name : rootInfo.name;
+      const breadcrumbs = [{ id: activeRootId, name: rootCrumbName }, ...trail];
+      if (currentId !== activeRootId) {
         const cur = await getMeta(currentId);
         breadcrumbs.push({ id: cur.id, name: cur.name });
       }
+
+      const fullParentPath = lockedRootActive && lockedFolder
+        ? normalizeFolderPath([lockedFolder.path, ...breadcrumbs.slice(1).map(b => b.name)].join('/'))
+        : normalizeFolderPath(breadcrumbs.slice(1).map(b => b.name).join('/'));
+      const isCurrentFolderHidden =
+        !includeHidden &&
+        (hiddenIds.has(currentId) || (fullParentPath && hiddenPaths.some(hp => pathMatchesOrChild(fullParentPath, hp))));
+      if (isCurrentFolderHidden) {
+        return res.json({
+          currentId: activeRootId,
+          breadcrumbs: [{ id: activeRootId, name: rootCrumbName }],
+          folders: [],
+          files: [],
+          nextPageToken: null,
+          lockedFolderActive: lockedRootActive,
+          hiddenByAdmin: true,
+        });
+      }
+      const isFolderHidden = (folderIdToCheck: string, folderNameToCheck: string) => {
+        if (includeHidden) return false;
+        if (hiddenIds.has(folderIdToCheck)) return true;
+        if (!hiddenPaths.length) return false;
+        const candidatePath = normalizeFolderPath([fullParentPath, folderNameToCheck].filter(Boolean).join('/'));
+        return hiddenPaths.some(hp => pathMatchesOrChild(candidatePath, hp));
+      };
 
       const qParts = [`'${currentId}' in parents`, 'trashed=false'];
       if (hasDateFilter) {
@@ -706,6 +1024,7 @@ async function start() {
 
           for (const f of batchFolders) {
             if (collected.length >= pageSize) break;
+            if (isFolderHidden(f.id, f.name)) continue;
             cacheMeta(f.id, f.name, [currentId]);
             const item = { id: f.id, name: f.name, modifiedTime: f.modifiedTime };
             folders.push(item);
@@ -739,7 +1058,7 @@ async function start() {
         nextPageToken = collected.length > 0 ? data.nextPageToken || null : null;
 
         folders = collected
-          .filter(i => i.mimeType === FOLDER_MIME)
+          .filter(i => i.mimeType === FOLDER_MIME && !isFolderHidden(i.id, i.name))
           .map(({ id, name, modifiedTime }) => {
             cacheMeta(id, name, [currentId]);
             return { id, name, modifiedTime };
@@ -770,7 +1089,14 @@ async function start() {
       }
 
       if (collected.length === 0) nextPageToken = null;
-      return res.json({ currentId, breadcrumbs, folders, files, nextPageToken });
+      return res.json({
+        currentId,
+        breadcrumbs,
+        folders,
+        files,
+        nextPageToken,
+        lockedFolderActive: lockedRootActive,
+      });
     } catch (e) {
       return sendErr(res, e, 'โหลดรายการไม่ได้');
     }
@@ -1092,9 +1418,16 @@ async function start() {
       if ('lastName' in body) patch.last_name = String(body.lastName ?? '').trim();
       if ('sigOpts' in body && body.sigOpts && typeof body.sigOpts === 'object') {
         const prevOpts = auth.sig_opts && typeof auth.sig_opts === 'object' ? auth.sig_opts : {};
-        patch.sig_opts = { ...prevOpts, ...body.sigOpts };
+        const { lockedFolder: _ignoreLock, hiddenFolders: _ignoreHidden, ...safeSigOpts } = body.sigOpts;
+        patch.sig_opts = { ...prevOpts, ...safeSigOpts };
       }
-      if ('displayName' in body || 'autoKeywords' in body || 'autoKeyword' in body || 'pinnedItems' in body) {
+      if (
+        'displayName' in body ||
+        'autoKeywords' in body ||
+        'autoKeyword' in body ||
+        'pinnedItems' in body ||
+        'primarySigIdx' in body
+      ) {
         const baseOpts = patch.sig_opts || (auth.sig_opts && typeof auth.sig_opts === 'object' ? auth.sig_opts : {});
         const nextOpts = { ...baseOpts };
         if ('displayName' in body) {
@@ -1108,6 +1441,10 @@ async function start() {
         }
         if ('autoKeyword' in body) {
           nextOpts.autoKeyword = String(body.autoKeyword || '').trim();
+        }
+        if ('primarySigIdx' in body) {
+          const idxNum = Number(body.primarySigIdx);
+          nextOpts.primarySigIdx = Number.isInteger(idxNum) && idxNum >= 0 && idxNum <= 2 ? idxNum : 0;
         }
         if ('pinnedItems' in body && Array.isArray(body.pinnedItems)) {
           nextOpts.pinnedItems = body.pinnedItems
@@ -1143,10 +1480,15 @@ async function start() {
         if (isJsonList) {
           try {
             const parsed = JSON.parse(img);
-            if (!Array.isArray(parsed) || !parsed.every((x: any) => typeof x === 'string' && x.startsWith('data:image/'))) {
+            if (
+              !Array.isArray(parsed) ||
+              parsed.length > 3 ||
+              !parsed.every((x: any) => typeof x === 'string' && (x === '' || x.startsWith('data:image/')))
+            ) {
               return res.status(400).json({ error: 'รูปแบบรายการลายเซ็นไม่ถูกต้อง' });
             }
-            patch.sig_image = JSON.stringify(parsed.slice(0, 3));
+            const slots = [0, 1, 2].map(i => (typeof parsed[i] === 'string' && parsed[i].startsWith('data:image/') ? parsed[i] : ''));
+            patch.sig_image = slots.some(Boolean) ? JSON.stringify(slots) : '';
           } catch {
             return res.status(400).json({ error: 'รูปแบบรายการลายเซ็นไม่ถูกต้อง' });
           }
@@ -1160,6 +1502,7 @@ async function start() {
       }
 
       check(await db().from('users').update(patch).eq('username', auth.username));
+      invalidateUserCache(auth.username);
 
       const first_name = patch.first_name ?? auth.first_name;
       const last_name = patch.last_name ?? auth.last_name;

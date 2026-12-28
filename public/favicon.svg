@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="esd-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e40af" />
+      <stop offset="55%" stop-color="#1e3a8a" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="esd-pen" x1="34" y1="46" x2="54" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0ea5e9" />
+      <stop offset="100%" stop-color="#7dd3fc" />
+    </linearGradient>
+    <linearGradient id="esd-fold" x1="34" y1="12" x2="44" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#dbeafe" />
+      <stop offset="100%" stop-color="#bfdbfe" />
+    </linearGradient>
+    <radialGradient id="esd-glow" cx="18" cy="10" r="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- App icon squircle -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#esd-bg)" />
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#esd-glow)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5" />
+
+  <!-- Document sheet -->
+  <path
+    d="M15 16.5C15 13.7386 17.2386 11.5 20 11.5H34.2L44.5 21.8V47.5C44.5 50.2614 42.2614 52.5 39.5 52.5H20C17.2386 52.5 15 50.2614 15 47.5V16.5Z"
+    fill="#ffffff"
+  />
+  <!-- Folded corner -->
+  <path
+    d="M34.2 11.5L44.5 21.8H37.8C35.8118 21.8 34.2 20.1882 34.2 18.2V11.5Z"
+    fill="url(#esd-fold)"
+  />
+
+  <!-- Minimal document lines -->
+  <rect x="20.5" y="23.5" width="11" height="2.8" rx="1.4" fill="#cbd5e1" />
+  <rect x="20.5" y="29.8" width="17.5" height="2.8" rx="1.4" fill="#e2e8f0" />
+
+  <!-- Smooth signature stroke -->
+  <path
+    d="M20.2 43.2C22.4 39.8 24.4 45.2 26.8 41.8C28.8 39 29.8 43.6 32.8 42.6"
+    stroke="#1e40af"
+    stroke-width="2.9"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Signing pen accent (clean separation halo) -->
+  <g transform="translate(0 0)">
+    <path
+      d="M33.2 43.8L35.4 36.6L46.9 25.1C48.4 23.6 50.8 23.6 52.3 25.1C53.8 26.6 53.8 29 52.3 30.5L40.8 42L33.2 43.8Z"
+      fill="#172554"
+      stroke="#172554"
+      stroke-width="3.6"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M33.2 43.8L35.4 36.6L46.9 25.1C48.4 23.6 50.8 23.6 52.3 25.1C53.8 26.6 53.8 29 52.3 30.5L40.8 42L33.2 43.8Z"
+      fill="url(#esd-pen)"
+    />
+    <!-- Pen nib highlight -->
+    <path
+      d="M33.2 43.8L35.4 36.6L40.4 41.6L33.2 43.8Z"
+      fill="#f8fafc"
+    />
+    <path
+      d="M44.6 27.4L49.6 32.4"
+      stroke="#0c4a6e"
+      stroke-opacity="0.32"
+      stroke-width="1.8"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>
