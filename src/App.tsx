@@ -386,6 +386,7 @@ export default function Page() {
   const [unpinTarget, setUnpinTarget] = useState(null);
   const [lockedFolder, setLockedFolder] = useState<{ id: string; name: string; path: string } | null>(null);
   const [hiddenFolders, setHiddenFolders] = useState<Array<{ id: string; name: string; path: string }>>([]);
+  const [readOnlyFolders, setReadOnlyFolders] = useState<Array<{ id: string; name: string; path: string }>>([]);
   const [folderPrefsSaving, setFolderPrefsSaving] = useState(false);
   const [folderPrefsMsg, setFolderPrefsMsg] = useState('');
   const [folderSectionOpen, setFolderSectionOpen] = useState(false);
@@ -496,7 +497,7 @@ export default function Page() {
     setDailyStatusFilter(roleDefault);
   }, [user?.username, user?.role]);
 
-  const applyGlobalFolderPrefs = (rawLock: any, rawHidden: any) => {
+  const applyGlobalFolderPrefs = (rawLock: any, rawHidden: any, rawReadOnly: any = []) => {
     const cleanLock = rawLock && rawLock.id && rawLock.name
       ? { id: String(rawLock.id), name: String(rawLock.name), path: String(rawLock.path || rawLock.name) }
       : null;
@@ -504,7 +505,14 @@ export default function Page() {
       .filter((it: any) => it && it.id && it.name)
       .map((it: any) => ({ id: String(it.id), name: String(it.name), path: String(it.path || it.name) }))
       .slice(0, 50);
-    const sig = JSON.stringify({ cleanLock, cleanHidden });
+    const hiddenIdSet = new Set(cleanHidden.map(h => h.id));
+    const hiddenPathSet = new Set(cleanHidden.map(h => normFolderPath(h.path)).filter(Boolean));
+    const cleanReadOnly = (Array.isArray(rawReadOnly) ? rawReadOnly : [])
+      .filter((it: any) => it && it.id && it.name)
+      .map((it: any) => ({ id: String(it.id), name: String(it.name), path: String(it.path || it.name) }))
+      .filter((it: any) => !hiddenIdSet.has(it.id) && !hiddenPathSet.has(normFolderPath(it.path)))
+      .slice(0, 50);
+    const sig = JSON.stringify({ cleanLock, cleanHidden, cleanReadOnly });
     const nextLockId = cleanLock?.id || '';
     if (prefsSigRef.current && prefsSigRef.current !== sig) {
       cacheRef.current.clear();
@@ -522,6 +530,7 @@ export default function Page() {
     prefsLockIdRef.current = nextLockId;
     setLockedFolder(cleanLock);
     setHiddenFolders(cleanHidden);
+    setReadOnlyFolders(cleanReadOnly);
   };
 
   const refreshFolderPrefs = async (u = user) => {
@@ -533,7 +542,7 @@ export default function Page() {
       if (r.status === 401) { logout(); return; }
       if (!r.ok) return;
       const d = await r.json().catch(() => ({}));
-      applyGlobalFolderPrefs(d.lockedFolder, d.hiddenFolders);
+      applyGlobalFolderPrefs(d.lockedFolder, d.hiddenFolders, d.readOnlyFolders);
       if (typeof d.adminConfigured === 'boolean') setAdminConfigured(d.adminConfigured);
     } catch {}
   };
@@ -549,7 +558,11 @@ export default function Page() {
       setPinnedItems(loadLocalPins(user.username));
     }
     if (user?.folderPrefs) {
-      applyGlobalFolderPrefs(user.folderPrefs.lockedFolder, user.folderPrefs.hiddenFolders);
+      applyGlobalFolderPrefs(
+        user.folderPrefs.lockedFolder,
+        user.folderPrefs.hiddenFolders,
+        user.folderPrefs.readOnlyFolders
+      );
     }
     if (typeof user?.adminConfigured === 'boolean') {
       setAdminConfigured(user.adminConfigured);
@@ -570,6 +583,14 @@ export default function Page() {
       const hp = normFolderPath(h.path);
       const tp = normFolderPath(pathToCheck);
       return !!(hp && tp && (tp === hp || tp.startsWith(`${hp} / `)));
+    });
+
+  const isPathReadOnlyByRules = (folderIdToCheck: string, pathToCheck: string) =>
+    readOnlyFolders.some(r => {
+      if (r.id === folderIdToCheck) return true;
+      const rp = normFolderPath(r.path);
+      const tp = normFolderPath(pathToCheck);
+      return !!(rp && tp && (tp === rp || tp.startsWith(`${rp} / `)));
     });
 
   const visiblePinnedItems = useMemo(
@@ -680,17 +701,23 @@ export default function Page() {
   const persistFolderPrefs = async (
     nextLocked: { id: string; name: string; path: string } | null,
     nextHidden: Array<{ id: string; name: string; path: string }>,
+    nextReadOnly: Array<{ id: string; name: string; path: string }>,
     feedbackText?: string,
     overrideToken?: string
   ) => {
     const token = overrideToken || adminToken;
     if (!user || folderPrefsSaving) return;
     if (!token) {
-      openAdminModal(t => persistFolderPrefs(nextLocked, nextHidden, feedbackText, t));
+      openAdminModal(t => persistFolderPrefs(nextLocked, nextHidden, nextReadOnly, feedbackText, t));
       return;
     }
     const cleanedHidden = nextHidden
       .filter(h => !nextLocked || (h.id !== nextLocked.id && normFolderPath(h.path) !== normFolderPath(nextLocked.path)))
+      .slice(0, 50);
+    const hiddenIdSet = new Set(cleanedHidden.map(h => h.id));
+    const hiddenPathSet = new Set(cleanedHidden.map(h => normFolderPath(h.path)).filter(Boolean));
+    const cleanedReadOnly = nextReadOnly
+      .filter(r => !hiddenIdSet.has(r.id) && !hiddenPathSet.has(normFolderPath(r.path)))
       .slice(0, 50);
     setFolderPrefsSaving(true);
     setFolderPrefsMsg('');
@@ -703,7 +730,11 @@ export default function Page() {
           'x-admin-token': token,
           'content-type': 'application/json'
         },
-        body: JSON.stringify({ lockedFolder: nextLocked, hiddenFolders: cleanedHidden })
+        body: JSON.stringify({
+          lockedFolder: nextLocked,
+          hiddenFolders: cleanedHidden,
+          readOnlyFolders: cleanedReadOnly
+        })
       });
       const d = await r.json().catch(() => ({}));
       if (r.status === 401) {
@@ -713,7 +744,10 @@ export default function Page() {
       if (r.status === 403 || d.adminAuthRequired) {
         setAdminToken('');
         setFolderPickerOpen(false);
-        openAdminModal(t => persistFolderPrefs(nextLocked, nextHidden, feedbackText, t), d.error || 'สิทธิ์แอดมินหมดอายุ กรุณาใส่รหัสผ่านแอดมินใหม่');
+        openAdminModal(
+          t => persistFolderPrefs(nextLocked, nextHidden, nextReadOnly, feedbackText, t),
+          d.error || 'สิทธิ์แอดมินหมดอายุ กรุณาใส่รหัสผ่านแอดมินใหม่'
+        );
         return;
       }
       if (!r.ok) {
@@ -722,7 +756,8 @@ export default function Page() {
       }
       const savedLock = d?.lockedFolder || null;
       const savedHidden = Array.isArray(d?.hiddenFolders) ? d.hiddenFolders : cleanedHidden;
-      applyGlobalFolderPrefs(savedLock, savedHidden);
+      const savedReadOnly = Array.isArray(d?.readOnlyFolders) ? d.readOnlyFolders : cleanedReadOnly;
+      applyGlobalFolderPrefs(savedLock, savedHidden, savedReadOnly);
       cacheRef.current.clear();
       setFolderId(savedLock?.id || '');
       setBreadcrumbs([]);
@@ -1247,7 +1282,11 @@ export default function Page() {
         }
       } catch {}
       if (d?.folderPrefs) {
-        applyGlobalFolderPrefs(d.folderPrefs.lockedFolder, d.folderPrefs.hiddenFolders);
+        applyGlobalFolderPrefs(
+          d.folderPrefs.lockedFolder,
+          d.folderPrefs.hiddenFolders,
+          d.folderPrefs.readOnlyFolders
+        );
       }
       if (typeof d?.adminConfigured === 'boolean') {
         setAdminConfigured(d.adminConfigured);
@@ -1270,6 +1309,11 @@ export default function Page() {
     setFolderId(id);
   };
   const toggleBatchFile = f => {
+    if (f?.readOnly) {
+      setMsg('โฟลเดอร์นี้ตั้งค่าเป็นอ่านอย่างเดียว (ไม่ต้องเซ็น)');
+      setTimeout(() => setMsg(''), 2400);
+      return;
+    }
     setSelectedBatch(prev => {
       if (prev.some(x => x.id === f.id)) return prev.filter(x => x.id !== f.id);
       if (prev.length >= MAX_BATCH) {
@@ -1281,7 +1325,7 @@ export default function Page() {
     });
   };
   const selectFirstN = (list, count) => {
-    const picks = list.slice(0, count);
+    const picks = list.filter(f => !f?.readOnly).slice(0, count);
     setSelectedBatch(prev => {
       const existing = new Set(prev.map(x => x.id));
       const slots = Math.max(0, MAX_BATCH - prev.length);
@@ -1303,6 +1347,7 @@ export default function Page() {
     setSelectingAll(true);
     const qLower = query.trim().toLowerCase();
     const matchFile = f => {
+      if (f?.readOnly) return false;
       if (statusFilter === 'wait_head' && (f.roles || []).includes('HEAD')) return false;
       if (statusFilter === 'wait_pcqi' && (f.roles || []).includes('PCQI')) return false;
       if (qLower && !String(f.name || '').toLowerCase().includes(qLower)) return false;
@@ -1432,17 +1477,20 @@ export default function Page() {
           }
           const data = await res.json();
           for (const sub of data.folders || []) {
-            if (sub?.id && !visited.has(sub.id)) queue.push(sub.id);
+            if (sub?.id && !sub.readOnly && !visited.has(sub.id)) queue.push(sub.id);
           }
-          for (const f of data.files || []) {
-            if (!f?.id || seenFileIds.has(f.id)) continue;
-            if (f.status === 'completed' || f.status === 'rejected') continue;
-            const roles = Array.isArray(f.roles) ? f.roles : [];
-            if (roles.includes('HEAD') && roles.includes('PCQI')) continue;
-            if ((user.role === 'HEAD' || user.role === 'PCQI') && roles.includes(user.role)) continue;
-            seenFileIds.add(f.id);
-            found.push(f);
-            if (found.length >= MAX_BATCH) break;
+          if (!data.readOnly) {
+            for (const f of data.files || []) {
+              if (!f?.id || seenFileIds.has(f.id)) continue;
+              if (f.readOnly) continue;
+              if (f.status === 'completed' || f.status === 'rejected') continue;
+              const roles = Array.isArray(f.roles) ? f.roles : [];
+              if (roles.includes('HEAD') && roles.includes('PCQI')) continue;
+              if ((user.role === 'HEAD' || user.role === 'PCQI') && roles.includes(user.role)) continue;
+              seenFileIds.add(f.id);
+              found.push(f);
+              if (found.length >= MAX_BATCH) break;
+            }
           }
           const next = data.nextPageToken || null;
           if (next && next === token) break;
@@ -1606,6 +1654,11 @@ export default function Page() {
   };
   const isReadOnlyStatus = statusFilter === 'completed' || statusFilter === 'rejected';
   const handleFileClick = f => {
+    if (f.readOnly) {
+      setMsg('โฟลเดอร์นี้ตั้งค่าเป็นอ่านอย่างเดียว (ไม่ต้องเซ็น)');
+      setTimeout(() => setMsg(''), 2600);
+      return;
+    }
     if (f.status === 'completed' || statusFilter === 'completed') {
       setMsg('เอกสารนี้อนุมัติครบทั้ง 2 บทบาทแล้ว');
       setTimeout(() => setMsg(''), 2400);
@@ -1690,6 +1743,7 @@ export default function Page() {
       return true;
     })
     .filter(f => !q || f.name.toLowerCase().includes(q));
+  const signableVisibleDocs = visibleFiles.filter(f => !f.readOnly);
 
   let rangeOffset = 0;
   const pageRanges = pages.map(pg => {
@@ -1763,7 +1817,7 @@ export default function Page() {
     if (dq && !String(f.name || '').toLowerCase().includes(dq) && !String(f.folderPath || '').toLowerCase().includes(dq)) return false;
     return true;
   });
-  const isSignableDaily = f => f.status !== 'completed' && f.status !== 'rejected';
+  const isSignableDaily = f => f.status !== 'completed' && f.status !== 'rejected' && !f.readOnly;
   const signableVisibleItems = visibleDayItems.filter(isSignableDaily);
   const selectDailyDate = val => {
     setDailyDate(val);
@@ -2040,7 +2094,7 @@ export default function Page() {
                 const activeFilterCount = isDocs ? docsActiveCount : dailyActiveCount;
                 const resetFilters = isDocs ? resetDocsFilters : resetDailyFilters;
                 const isSelectActive = isDocs ? selectMode : dailySelectMode;
-                const selectDisabled = !isSelectActive && (isDocs ? (isReadOnlyStatus || visibleFiles.length === 0) : signableVisibleItems.length === 0);
+                const selectDisabled = !isSelectActive && (isDocs ? (isReadOnlyStatus || signableVisibleDocs.length === 0) : signableVisibleItems.length === 0);
                 const toggleSelect = () => (isDocs ? setSelectMode(prev => !prev) : setDailySelectMode(prev => !prev));
                 return (
                   <>
@@ -2810,6 +2864,11 @@ export default function Page() {
                       <path d="M5 13l4 4L19 7" />
                     </svg>
                     <span>เลือก</span>
+                  </span>
+                )}
+                {f.readOnly && (
+                  <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/90 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-800 whitespace-nowrap leading-none">
+                    อ่าน
                   </span>
                 )}
                 <FileStatusChips
@@ -3620,9 +3679,10 @@ export default function Page() {
                           </svg>
                         </div>
                         <p className="text-[11px] text-slate-500 truncate tabular-nums">
-                          {lockedFolder ? `ล็อค: ${lockedFolder.name}` : 'ไม่ได้ล็อค'}
+                          {lockedFolder ? `ล็อค: ${lockedFolder.name} · ` : ''}
+                          {readOnlyFolders.length > 0 ? `อ่าน ${fmtNum(readOnlyFolders.length)}` : 'อ่าน 0'}
                           {' · '}
-                          {hiddenFolders.length > 0 ? `ซ่อน ${fmtNum(hiddenFolders.length)} โฟลเดอร์` : 'แสดงทั้งหมด'}
+                          {hiddenFolders.length > 0 ? `ซ่อน ${fmtNum(hiddenFolders.length)}` : 'ซ่อน 0'}
                         </p>
                       </div>
                     </button>
@@ -3634,9 +3694,10 @@ export default function Page() {
                       <div className="min-w-0 flex-1">
                         <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 truncate">การจัดการโฟลเดอร์</h3>
                         <p className="text-[11px] text-slate-500 truncate tabular-nums">
-                          {lockedFolder ? `ล็อค: ${lockedFolder.name}` : 'ไม่ได้ล็อค'}
+                          {lockedFolder ? `ล็อค: ${lockedFolder.name} · ` : ''}
+                          {readOnlyFolders.length > 0 ? `อ่าน ${fmtNum(readOnlyFolders.length)}` : 'อ่าน 0'}
                           {' · '}
-                          {hiddenFolders.length > 0 ? `ซ่อน ${fmtNum(hiddenFolders.length)} โฟลเดอร์` : 'แสดงทั้งหมด'}
+                          {hiddenFolders.length > 0 ? `ซ่อน ${fmtNum(hiddenFolders.length)}` : 'ซ่อน 0'}
                         </p>
                       </div>
                     </div>
@@ -3649,7 +3710,7 @@ export default function Page() {
                         onClick={lockAdminSession}
                         className="h-8 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium whitespace-nowrap transition-colors"
                       >
-                        ล็อกสิทธิ์
+                        ออกจากโหมดแก้ไข
                       </button>
                     )}
                     <button
@@ -3665,7 +3726,7 @@ export default function Page() {
                       ) : (
                         <LockIcon className="w-3.5 h-3.5" />
                       )}
-                      <span>{adminToken ? 'จัดการ' : 'ปลดล็อค'}</span>
+                      <span>{adminToken ? 'จัดการ' : 'เข้าแก้ไข'}</span>
                     </button>
                   </div>
                 </div>
@@ -3678,36 +3739,87 @@ export default function Page() {
 
                 {adminToken && folderSectionOpen && (
                   <div className="border-t border-slate-100 bg-slate-50/45 divide-y divide-slate-100">
-                    {/* แถวล็อคโฟลเดอร์ */}
-                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0 flex items-center gap-2">
-                        <LockIcon className="w-3.5 h-3.5 text-blue-900 shrink-0" />
-                        <div className="min-w-0">
-                          <span className="text-[11.5px] font-semibold text-slate-800 block truncate">
-                            {lockedFolder ? `ล็อคเริ่มต้น: ${lockedFolder.name}` : 'ยังไม่ได้ล็อคโฟลเดอร์เริ่มต้น'}
-                          </span>
-                          {lockedFolder?.path && lockedFolder.path !== lockedFolder.name && (
-                            <span className="text-[10px] text-slate-400 block truncate">{lockedFolder.path}</span>
-                          )}
+                    {/* แสดงแถวยกเลิกเฉพาะกรณีมีค่าจำกัดโฟลเดอร์เริ่มต้นค้างจากค่าเดิม */}
+                    {lockedFolder && (
+                      <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-amber-50/40">
+                        <div className="min-w-0 flex items-center gap-2">
+                          <LockIcon className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="text-[11.5px] font-semibold text-slate-800 block truncate">
+                              จำกัดโฟลเดอร์เริ่มต้นค้างอยู่: {lockedFolder.name}
+                            </span>
+                            {lockedFolder.path && lockedFolder.path !== lockedFolder.name && (
+                              <span className="text-[10px] text-slate-400 block truncate">{lockedFolder.path}</span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      {lockedFolder ? (
                         <button
                           type="button"
                           disabled={folderPrefsSaving}
-                          onClick={() => requireAdminThen(t => persistFolderPrefs(null, hiddenFolders, 'ปลดล็อคโฟลเดอร์ส่วนกลางแล้ว', t))}
+                          onClick={() => requireAdminThen(t => persistFolderPrefs(null, hiddenFolders, readOnlyFolders, 'ยกเลิกการจำกัดโฟลเดอร์เริ่มต้นแล้ว', t))}
                           className="shrink-0 h-7 px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold whitespace-nowrap disabled:opacity-50 transition-colors"
                         >
-                          ปลดล็อค
+                          ยกเลิก
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={openFolderPicker}
-                          className="shrink-0 h-7 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-blue-900 text-[11px] font-semibold whitespace-nowrap transition-colors"
-                        >
-                          ตั้งค่า
-                        </button>
+                      </div>
+                    )}
+
+                    {/* แถวโฟลเดอร์อ่านอย่างเดียว (ไม่ต้องเซ็น) */}
+                    <div className="px-3.5 py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-800">
+                          <EyeIcon className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>อ่านอย่างเดียว / ไม่ต้องเซ็น ({fmtNum(readOnlyFolders.length)})</span>
+                        </span>
+                        {readOnlyFolders.length > 0 ? (
+                          <button
+                            type="button"
+                            disabled={folderPrefsSaving}
+                            onClick={() =>
+                              requireAdminThen(t =>
+                                persistFolderPrefs(lockedFolder, hiddenFolders, [], 'เปลี่ยนโฟลเดอร์ทั้งหมดกลับเป็นโหมดเขียนแล้ว', t)
+                              )
+                            }
+                            className="text-[10.5px] font-semibold text-slate-500 hover:text-emerald-700 whitespace-nowrap disabled:opacity-40"
+                          >
+                            เปลี่ยนเป็นเขียนทั้งหมด
+                          </button>
+                        ) : (
+                          <span className="text-[10.5px] text-slate-400 whitespace-nowrap">ยังไม่มี</span>
+                        )}
+                      </div>
+
+                      {readOnlyFolders.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto thin-scroll">
+                          {readOnlyFolders.map(ro => (
+                            <span
+                              key={ro.id}
+                              title={ro.path || ro.name}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-200/90 bg-amber-50/70 pl-2 pr-1 h-7 text-[11px] font-medium text-amber-900 max-w-full"
+                            >
+                              <span className="truncate max-w-[180px]">{ro.name}</span>
+                              <button
+                                type="button"
+                                disabled={folderPrefsSaving}
+                                onClick={() =>
+                                  requireAdminThen(t =>
+                                    persistFolderPrefs(
+                                      lockedFolder,
+                                      hiddenFolders,
+                                      readOnlyFolders.filter(x => x.id !== ro.id),
+                                      `เปลี่ยน "${ro.name}" เป็นโหมดเขียนแล้ว`,
+                                      t
+                                    )
+                                  )
+                                }
+                                title={`เปลี่ยน "${ro.name}" กลับเป็นโหมดเขียน`}
+                                className="px-1.5 h-5 rounded bg-white hover:bg-emerald-50 text-slate-500 hover:text-emerald-700 text-[9.5px] font-semibold shrink-0 disabled:opacity-40 transition-colors"
+                              >
+                                เขียน
+                              </button>
+                            </span>
+                          ))}
+                        </div>
                       )}
                     </div>
 
@@ -3733,7 +3845,7 @@ export default function Page() {
                                 disabled={folderPrefsSaving}
                                 onClick={() => {
                                   setFolderPickerClearConfirm(false);
-                                  requireAdminThen(t => persistFolderPrefs(lockedFolder, [], 'แสดงโฟลเดอร์ที่ซ่อนทั้งหมดแล้ว', t));
+                                  requireAdminThen(t => persistFolderPrefs(lockedFolder, [], readOnlyFolders, 'แสดงโฟลเดอร์ที่ซ่อนทั้งหมดแล้ว', t));
                                 }}
                                 className="text-[10px] font-semibold text-white bg-rose-600 hover:bg-rose-700 px-2 py-0.5 rounded-md disabled:opacity-50"
                               >
@@ -3750,13 +3862,7 @@ export default function Page() {
                             </button>
                           )
                         ) : (
-                          <button
-                            type="button"
-                            onClick={openFolderPicker}
-                            className="shrink-0 h-7 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-blue-900 text-[11px] font-semibold whitespace-nowrap transition-colors"
-                          >
-                            เลือกซ่อน
-                          </button>
+                          <span className="text-[10.5px] text-slate-400 whitespace-nowrap">ยังไม่มี</span>
                         )}
                       </div>
 
@@ -3777,6 +3883,7 @@ export default function Page() {
                                     persistFolderPrefs(
                                       lockedFolder,
                                       hiddenFolders.filter(x => x.id !== h.id),
+                                      readOnlyFolders,
                                       `แสดงโฟลเดอร์ "${h.name}" แล้ว`,
                                       t
                                     )
@@ -3792,8 +3899,8 @@ export default function Page() {
                         </div>
                       )}
 
-                      <p className="text-[10px] text-slate-400">
-                        มีผลกับทุกคนในหน้าเอกสารและรายวัน · ปักหมุดยังคงเป็นส่วนตัวของแต่ละคน
+                      <p className="text-[10.5px] text-slate-400">
+                        กด «จัดการ» เพื่อเปลี่ยนโหมดและดูคำอธิบายทั้งหมด
                       </p>
                     </div>
                   </div>
@@ -4042,8 +4149,8 @@ export default function Page() {
                       <button
                         key={n}
                         type="button"
-                        disabled={selectingAll || visibleFiles.length === 0}
-                        onClick={() => selectFirstN(visibleFiles, n)}
+                        disabled={selectingAll || signableVisibleDocs.length === 0}
+                        onClick={() => selectFirstN(signableVisibleDocs, n)}
                         title={`เลือก ${n} ไฟล์แรก`}
                         className="h-[22px] min-w-[24px] px-1.5 rounded-[5px] text-[10px] font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-950 tabular-nums disabled:opacity-35 transition-colors"
                       >
@@ -4053,9 +4160,9 @@ export default function Page() {
                     <span className="w-px h-3 bg-slate-200/90 mx-0.5" aria-hidden="true" />
                     <button
                       type="button"
-                      disabled={selectingAll || visibleFiles.length === 0}
-                      onClick={() => selectFirstN(visibleFiles, visibleFiles.length)}
-                      title={`เลือกทั้งหมดในหน้านี้ (${fmtNum(visibleFiles.length)} ไฟล์)`}
+                      disabled={selectingAll || signableVisibleDocs.length === 0}
+                      onClick={() => selectFirstN(signableVisibleDocs, signableVisibleDocs.length)}
+                      title={`เลือกทั้งหมดในหน้านี้ (${fmtNum(signableVisibleDocs.length)} ไฟล์)`}
                       className="h-[22px] px-2 rounded-[5px] text-[10px] font-semibold text-blue-900 hover:bg-blue-50 tabular-nums whitespace-nowrap disabled:opacity-35 transition-colors"
                     >
                       ทั้งหมด
@@ -4181,6 +4288,11 @@ export default function Page() {
                         >
                           <FolderIcon />
                           <span className="flex-1 text-[11px] sm:text-xs font-medium text-slate-800 truncate">{f.name}</span>
+                          {f.readOnly && (
+                            <span className="shrink-0 inline-flex items-center rounded bg-amber-50 border border-amber-200/90 px-1 py-px text-[9px] font-semibold text-amber-800 leading-tight">
+                              อ่าน
+                            </span>
+                          )}
                         </button>
                         <button
                           type="button"
@@ -4239,14 +4351,20 @@ export default function Page() {
                         className={`group w-full text-left px-2.5 py-1 min-h-[32px] flex items-center gap-1.5 transition-colors ${
                           checked
                             ? 'bg-blue-50/75 shadow-[inset_3px_0_0_#1e3a8a]'
-                            : pressedId === f.id
-                              ? 'bg-blue-100/70'
-                              : 'hover:bg-slate-50/90 active:bg-slate-100/70'
+                            : selectMode && f.readOnly
+                              ? 'opacity-50 hover:bg-slate-50/60'
+                              : pressedId === f.id
+                                ? 'bg-blue-100/70'
+                                : 'hover:bg-slate-50/90 active:bg-slate-100/70'
                         }`}
-                        onClick={() => (selectMode ? toggleBatchFile(f) : handleFileClick(f))}
+                        onClick={() => (selectMode && !f.readOnly ? toggleBatchFile(f) : handleFileClick(f))}
                       >
                         {selectMode && (
-                          <SelectBox checked={checked} />
+                          !f.readOnly ? (
+                            <SelectBox checked={checked} />
+                          ) : (
+                            <span className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                          )
                         )}
 
                         <span className="inline-flex items-center justify-center w-5 h-5 rounded-[5px] bg-rose-50/90 text-rose-600 border border-rose-100/90 text-[7px] font-bold tracking-tight shrink-0 select-none">
@@ -4271,6 +4389,11 @@ export default function Page() {
                                 <path d="M5 13l4 4L19 7" />
                               </svg>
                               <span>เลือก</span>
+                            </span>
+                          )}
+                          {f.readOnly && (
+                            <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/90 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-800 whitespace-nowrap leading-none">
+                              อ่าน
                             </span>
                           )}
                           <FileStatusChips
@@ -4627,6 +4750,12 @@ export default function Page() {
                                 <span>ซ่อนอยู่</span>
                               </span>
                             )}
+                            {!isPathHiddenByRules(p.id, normFolderPath([p.path, p.name].filter(Boolean).join('/'))) &&
+                              isPathReadOnlyByRules(p.id, normFolderPath([p.path, p.name].filter(Boolean).join('/'))) && (
+                              <span className="inline-flex items-center rounded bg-amber-50 border border-amber-200/90 px-1 py-px text-[9px] font-semibold text-amber-800">
+                                อ่าน
+                              </span>
+                            )}
                           </p>
                           {(p.path || stLabel) && (
                             <p className="text-[10px] text-slate-400 leading-tight mt-0.5 truncate">
@@ -4801,7 +4930,7 @@ export default function Page() {
             onClick={() => setFolderPickerOpen(false)}
           >
             <div
-              className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[84dvh] flex flex-col overflow-hidden"
+              className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl h-[min(84dvh,600px)] flex flex-col overflow-hidden"
               onClick={e => e.stopPropagation()}
             >
               {/* Header */}
@@ -4811,9 +4940,9 @@ export default function Page() {
                     <LockIcon className="w-4 h-4" />
                   </span>
                   <div className="min-w-0">
-                    <h2 className="font-bold text-sm sm:text-base text-slate-900 truncate">จัดการโฟลเดอร์ส่วนกลาง (แอดมิน)</h2>
-                    <p className="text-[10.5px] text-slate-500 truncate">
-                      มีผลกับผู้ใช้ทุกคน · {lockedFolder ? `ล็อคอยู่: ${lockedFolder.name}` : 'ยังไม่ล็อค'} · ซ่อนอยู่ {hiddenFolders.length} โฟลเดอร์
+                    <h2 className="font-bold text-sm sm:text-base text-slate-900 truncate">จัดการโฟลเดอร์ส่วนกลาง</h2>
+                    <p className="text-[10.5px] text-slate-500 truncate tabular-nums">
+                      มีผลกับทุกคน · อ่าน {readOnlyFolders.length} · ซ่อน {hiddenFolders.length}
                     </p>
                   </div>
                 </div>
@@ -4829,7 +4958,7 @@ export default function Page() {
 
               {/* Breadcrumbs + Search */}
               <div className="shrink-0 px-4 py-2 border-b border-slate-100 bg-slate-50/60 space-y-2">
-                <div className="flex items-center gap-1 overflow-x-auto thin-scroll text-[11px]">
+                <div className="h-6 flex items-center gap-1 overflow-x-auto thin-scroll text-[11px]">
                   {folderPickerBreadcrumbs.length > 0 ? folderPickerBreadcrumbs.map((b, i) => {
                     const isLast = i === folderPickerBreadcrumbs.length - 1;
                     return (
@@ -4885,19 +5014,43 @@ export default function Page() {
                 ) : shownFolders.length > 0 ? (
                   shownFolders.map(f => {
                     const fullPath = normFolderPath([...parentSegs, f.name].join('/'));
-                    const isLocked = lockedFolder?.id === f.id || !!(lockedFolder?.path && lockedFolder.path === fullPath);
+                    const isLegacyLocked = lockedFolder?.id === f.id || !!(lockedFolder?.path && lockedFolder.path === fullPath);
                     const isHidden = hiddenFolders.some(h => h.id === f.id || (h.path && h.path === fullPath));
+                    const isReadOnly = !isHidden && readOnlyFolders.some(r => r.id === f.id || (r.path && r.path === fullPath));
+                    const stripHidden = hiddenFolders.filter(h => h.id !== f.id && h.path !== fullPath);
+                    const stripReadOnly = readOnlyFolders.filter(r => r.id !== f.id && r.path !== fullPath);
+                    const entry = { id: f.id, name: f.name, path: fullPath };
+                    const setWriteMode = (nextWrite: boolean) => {
+                      if (isHidden) return;
+                      if (nextWrite && isReadOnly) {
+                        persistFolderPrefs(lockedFolder, stripHidden, stripReadOnly, `ตั้งค่า "${f.name}" เป็นเขียนแล้ว`);
+                      } else if (!nextWrite && !isReadOnly) {
+                        persistFolderPrefs(lockedFolder, stripHidden, [...stripReadOnly, entry], `ตั้งค่า "${f.name}" เป็นอ่านอย่างเดียว (ไม่ต้องเซ็น)`);
+                      }
+                    };
+                    const setVisible = (nextVisible: boolean) => {
+                      const nextLock = !nextVisible && isLegacyLocked ? null : lockedFolder;
+                      if (nextVisible && isHidden) {
+                        persistFolderPrefs(nextLock, stripHidden, stripReadOnly, `แสดง "${f.name}" แล้ว`);
+                      } else if (!nextVisible && !isHidden) {
+                        persistFolderPrefs(nextLock, [...stripHidden, entry], stripReadOnly, `ซ่อน "${f.name}" แล้ว`);
+                      }
+                    };
                     return (
                       <div
                         key={f.id}
-                        className={`px-3.5 py-2 flex items-center gap-2 transition-colors ${
-                          isLocked ? 'bg-blue-50/60' : isHidden ? 'bg-rose-50/35' : 'hover:bg-slate-50/80'
+                        className={`px-3.5 py-2 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 transition-colors ${
+                          isHidden
+                            ? 'bg-rose-50/35'
+                            : isReadOnly
+                              ? 'bg-amber-50/40'
+                              : 'hover:bg-slate-50/80'
                         }`}
                       >
                         <button
                           type="button"
                           onClick={() => loadFolderPicker(f.id)}
-                          className="flex-1 min-w-0 text-left flex items-center gap-2 py-0.5"
+                          className="w-full sm:flex-1 min-w-0 text-left flex items-center gap-2 py-0.5"
                           title={`เปิดดูโฟลเดอร์ย่อยใน ${f.name}`}
                         >
                           <FolderIcon />
@@ -4908,46 +5061,71 @@ export default function Page() {
                           </div>
                           <ChevronRight />
                         </button>
-                        <div className="shrink-0 flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={folderPrefsSaving || isLocked}
-                            onClick={() => {
-                              const nextHidden = isHidden
-                                ? hiddenFolders.filter(h => h.id !== f.id && h.path !== fullPath)
-                                : [...hiddenFolders, { id: f.id, name: f.name, path: fullPath }];
-                              persistFolderPrefs(lockedFolder, nextHidden, isHidden ? `แสดง "${f.name}" แล้ว` : `ซ่อน "${f.name}" แล้ว`);
-                            }}
-                            title={isLocked ? 'ไม่สามารถซ่อนโฟลเดอร์ที่กำลังล็อคได้' : isHidden ? 'ยกเลิกการซ่อน' : 'ซ่อนโฟลเดอร์นี้'}
-                            className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-35 transition-colors ${
-                              isHidden
-                                ? 'bg-rose-600 border-rose-600 text-white hover:bg-rose-700'
-                                : 'bg-white border-slate-200 text-slate-600 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700'
-                            }`}
+                        <div className="shrink-0 flex items-center justify-end gap-1.5 pl-6 sm:pl-0">
+                          <div
+                            role="group"
+                            aria-label={`โหมดการเซ็น ${f.name}`}
+                            className={`inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 ${isHidden ? 'opacity-40' : ''}`}
                           >
-                            {isHidden ? <EyeIcon className="w-3 h-3" /> : <EyeOffIcon className="w-3 h-3" />}
-                            <span>{isHidden ? 'ซ่อนอยู่' : 'ซ่อน'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={folderPrefsSaving}
-                            onClick={() => {
-                              const nextLock = isLocked ? null : { id: f.id, name: f.name, path: fullPath };
-                              const nextHidden = isLocked
-                                ? hiddenFolders
-                                : hiddenFolders.filter(h => h.id !== f.id && h.path !== fullPath);
-                              persistFolderPrefs(nextLock, nextHidden, isLocked ? `ปลดล็อค "${f.name}" แล้ว` : `ล็อคเฉพาะโฟลเดอร์ "${f.name}" แล้ว`);
-                            }}
-                            title={isLocked ? 'ปลดล็อคโฟลเดอร์นี้' : 'ล็อคให้เปิดเฉพาะโฟลเดอร์นี้'}
-                            className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-40 transition-colors ${
-                              isLocked
-                                ? 'bg-blue-900 border-blue-900 text-white hover:bg-blue-800'
-                                : 'bg-white border-slate-200 text-slate-600 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-900'
-                            }`}
+                            <button
+                              type="button"
+                              disabled={folderPrefsSaving || isHidden}
+                              onClick={() => setWriteMode(true)}
+                              title="เขียน (เซ็นได้และถูกดึงรอตรวจ)"
+                              className={`h-6 w-12 rounded-md text-[10.5px] font-semibold whitespace-nowrap disabled:cursor-not-allowed transition-colors ${
+                                !isHidden && !isReadOnly
+                                  ? 'bg-emerald-600 text-white shadow-2xs'
+                                  : 'text-slate-600 hover:text-emerald-700'
+                              }`}
+                            >
+                              เขียน
+                            </button>
+                            <button
+                              type="button"
+                              disabled={folderPrefsSaving || isHidden}
+                              onClick={() => setWriteMode(false)}
+                              title="อ่านอย่างเดียว (ไม่ต้องเซ็นและไม่ถูกดึงรอตรวจ)"
+                              className={`h-6 w-12 rounded-md text-[10.5px] font-semibold whitespace-nowrap disabled:cursor-not-allowed transition-colors ${
+                                !isHidden && isReadOnly
+                                  ? 'bg-amber-500 text-white shadow-2xs'
+                                  : 'text-slate-600 hover:text-amber-700'
+                              }`}
+                            >
+                              อ่าน
+                            </button>
+                          </div>
+                          <div
+                            role="group"
+                            aria-label={`การแสดงผล ${f.name}`}
+                            className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80"
                           >
-                            <LockIcon className="w-3 h-3" />
-                            <span>{isLocked ? 'ล็อคอยู่' : 'ล็อค'}</span>
-                          </button>
+                            <button
+                              type="button"
+                              disabled={folderPrefsSaving}
+                              onClick={() => setVisible(true)}
+                              title="แสดงโฟลเดอร์นี้"
+                              className={`h-6 w-12 rounded-md text-[10.5px] font-semibold whitespace-nowrap disabled:opacity-40 transition-colors ${
+                                !isHidden
+                                  ? 'bg-blue-900 text-white shadow-2xs'
+                                  : 'text-slate-600 hover:text-blue-900'
+                              }`}
+                            >
+                              แสดง
+                            </button>
+                            <button
+                              type="button"
+                              disabled={folderPrefsSaving}
+                              onClick={() => setVisible(false)}
+                              title="ซ่อนโฟลเดอร์นี้จากผู้ใช้ทั่วไป"
+                              className={`h-6 w-12 rounded-md text-[10.5px] font-semibold whitespace-nowrap disabled:opacity-40 transition-colors ${
+                                isHidden
+                                  ? 'bg-rose-600 text-white shadow-2xs'
+                                  : 'text-slate-600 hover:text-rose-700'
+                              }`}
+                            >
+                              ซ่อน
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -4960,17 +5138,37 @@ export default function Page() {
               </div>
 
               {/* Footer */}
-              <div className="shrink-0 px-4 py-2.5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
-                <span className="text-[10.5px] text-slate-500 truncate">
-                  แตะชื่อโฟลเดอร์เพื่อเปิดดูโฟลเดอร์ย่อย
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setFolderPickerOpen(false)}
-                  className="shrink-0 h-8 px-4 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs font-semibold transition-colors"
-                >
-                  เสร็จสิ้น
-                </button>
+              <div className="shrink-0 px-4 py-2.5 border-t border-slate-100 bg-slate-50/70 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[10.5px] leading-snug text-slate-600">
+                  <div className="flex items-start gap-1.5">
+                    <span className="mt-1 w-2 h-2 rounded-full bg-emerald-600 shrink-0" aria-hidden="true" />
+                    <span><strong className="text-slate-800">เขียน</strong>: เซ็นได้ นับยอด และถูกดึงรอตรวจ</span>
+                  </div>
+                  <div className="flex items-start gap-1.5">
+                    <span className="mt-1 w-2 h-2 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
+                    <span><strong className="text-slate-800">อ่าน</strong>: ดูได้ ไม่ต้องเซ็น และไม่ถูกดึงรอตรวจ</span>
+                  </div>
+                  <div className="flex items-start gap-1.5">
+                    <span className="mt-1 w-2 h-2 rounded-full bg-blue-900 shrink-0" aria-hidden="true" />
+                    <span><strong className="text-slate-800">แสดง</strong>: แสดงให้ทุกคนเห็นในเอกสาร/รายวัน</span>
+                  </div>
+                  <div className="flex items-start gap-1.5">
+                    <span className="mt-1 w-2 h-2 rounded-full bg-rose-600 shrink-0" aria-hidden="true" />
+                    <span><strong className="text-slate-800">ซ่อน</strong>: ซ่อนจากทุกคน และไม่ถูกดึงรอตรวจ</span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70">
+                  <span className="text-[10px] text-slate-500">
+                    มีผลกับทุกคนและโฟลเดอร์ย่อยข้างในทันที · แตะชื่อโฟลเดอร์เพื่อเปิดดูด้านใน
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFolderPickerOpen(false)}
+                    className="shrink-0 h-8 px-4 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs font-semibold transition-colors"
+                  >
+                    เสร็จสิ้น
+                  </button>
+                </div>
               </div>
             </div>
           </div>

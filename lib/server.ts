@@ -398,6 +398,7 @@ export interface FolderPrefItem {
 export interface GlobalFolderPrefs {
   lockedFolder: FolderPrefItem | null;
   hiddenFolders: FolderPrefItem[];
+  readOnlyFolders: FolderPrefItem[];
 }
 
 export function normalizeFolderPath(raw?: string | null): string {
@@ -415,6 +416,20 @@ export function pathMatchesOrChild(targetPath: string, rulePath: string): boolea
   return t === r || t.startsWith(`${r} / `);
 }
 
+export function isPathInFolderRules(
+  folderId: string | null | undefined,
+  targetPath: string | null | undefined,
+  rules: FolderPrefItem[]
+): boolean {
+  if (!rules.length) return false;
+  const fid = String(folderId || '');
+  const tp = normalizeFolderPath(targetPath);
+  return rules.some(r => {
+    if (fid && r.id === fid) return true;
+    return !!(tp && r.path && pathMatchesOrChild(tp, r.path));
+  });
+}
+
 export function sanitizeFolderPrefItem(raw: any): FolderPrefItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const id = String(raw.id || '').trim().slice(0, 128);
@@ -427,20 +442,39 @@ export function sanitizeFolderPrefItem(raw: any): FolderPrefItem | null {
 export function normalizeGlobalFolderPrefs(raw: any): GlobalFolderPrefs {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const lockedFolder = sanitizeFolderPrefItem(obj.lockedFolder);
+
   const rawHidden = Array.isArray(obj.hiddenFolders) ? obj.hiddenFolders : [];
-  const seen = new Set<string>();
+  const seenHidden = new Set<string>();
   const hiddenFolders: FolderPrefItem[] = [];
+  const hiddenPaths = new Set<string>();
   for (const h of rawHidden) {
     const item = sanitizeFolderPrefItem(h);
-    if (!item || seen.has(item.id)) continue;
+    if (!item || seenHidden.has(item.id)) continue;
     if (lockedFolder && (item.id === lockedFolder.id || (item.path && lockedFolder.path && item.path === lockedFolder.path))) {
       continue;
     }
-    seen.add(item.id);
+    seenHidden.add(item.id);
+    if (item.path) hiddenPaths.add(item.path);
     hiddenFolders.push(item);
     if (hiddenFolders.length >= 50) break;
   }
-  return { lockedFolder, hiddenFolders };
+
+  const rawReadOnly = Array.isArray(obj.readOnlyFolders) ? obj.readOnlyFolders : [];
+  const seenReadOnly = new Set<string>();
+  const readOnlyFolders: FolderPrefItem[] = [];
+  for (const ro of rawReadOnly) {
+    const item = sanitizeFolderPrefItem(ro);
+    if (!item || seenReadOnly.has(item.id)) continue;
+    // โหมด อ่าน และ ซ่อน ต้องไม่ซ้ำกันในโฟลเดอร์เดียวกัน (ซ่อนชนะถ้าชนกัน)
+    if (seenHidden.has(item.id) || (item.path && hiddenPaths.has(item.path))) {
+      continue;
+    }
+    seenReadOnly.add(item.id);
+    readOnlyFolders.push(item);
+    if (readOnlyFolders.length >= 50) break;
+  }
+
+  return { lockedFolder, hiddenFolders, readOnlyFolders };
 }
 
 export const GLOBAL_PREFS_USER = '__global__';
@@ -469,6 +503,7 @@ export async function getGlobalFolderPrefs(force = false): Promise<GlobalFolderP
 export async function saveGlobalFolderPrefs(raw: {
   lockedFolder?: any;
   hiddenFolders?: any;
+  readOnlyFolders?: any;
 }): Promise<GlobalFolderPrefs> {
   const normalized = normalizeGlobalFolderPrefs(raw);
   check(

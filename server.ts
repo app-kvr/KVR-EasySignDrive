@@ -31,6 +31,7 @@ import {
   FolderPrefItem,
   normalizeFolderPath,
   pathMatchesOrChild,
+  isPathInFolderRules,
   ADMIN_TOKEN_TTL_MS,
 } from './lib/server';
 
@@ -265,7 +266,7 @@ async function start() {
       const user = await findUser(String(username || '').trim(), String(password || ''), { bypassCache: true });
       if (!user) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
       const [folderPrefs, adminState] = await Promise.all([
-        getGlobalFolderPrefs().catch(() => ({ lockedFolder: null, hiddenFolders: [] })),
+        getGlobalFolderPrefs().catch(() => ({ lockedFolder: null, hiddenFolders: [], readOnlyFolders: [] })),
         getAdminPasscodeState().catch(() => ({ configured: false as const })),
       ]);
       return res.json({
@@ -290,6 +291,7 @@ async function start() {
       return res.json({
         lockedFolder: prefs.lockedFolder,
         hiddenFolders: prefs.hiddenFolders,
+        readOnlyFolders: prefs.readOnlyFolders,
         adminConfigured: adminState.configured,
       });
     } catch (e) {
@@ -374,11 +376,13 @@ async function start() {
       const saved = await saveGlobalFolderPrefs({
         lockedFolder: 'lockedFolder' in body ? body.lockedFolder : null,
         hiddenFolders: Array.isArray(body.hiddenFolders) ? body.hiddenFolders : [],
+        readOnlyFolders: Array.isArray(body.readOnlyFolders) ? body.readOnlyFolders : [],
       });
       return res.json({
         ok: true,
         lockedFolder: saved.lockedFolder,
         hiddenFolders: saved.hiddenFolders,
+        readOnlyFolders: saved.readOnlyFolders,
       });
     } catch (e) {
       return sendErr(res, e, 'บันทึกการตั้งค่าโฟลเดอร์ไม่สำเร็จ');
@@ -392,13 +396,14 @@ async function start() {
       if (!auth) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
 
       const sb = db();
-      const [sigsRes, rejRes, driveScan] = await Promise.all([
+      const [sigsRes, rejRes, driveScan, folderPrefs] = await Promise.all([
         sb.from('signatures').select('file_id,name,role,page,signed_at').order('signed_at', { ascending: false }).limit(5000),
         sb.from('rejections').select('file_id').limit(5000),
         scanAllDrivePdfs().catch(err => {
           console.error('pending scan error:', err?.message || err);
           return sharedDriveCache;
         }),
+        getGlobalFolderPrefs().catch(() => ({ lockedFolder: null, hiddenFolders: [], readOnlyFolders: [] })),
       ]);
 
       const sigs = check(sigsRes) || [];
@@ -409,6 +414,14 @@ async function start() {
       const rejectedCount = rejectedFileIds.size;
       const pendingPdfIds = driveScan.pendingIds;
       const driveFileById = new Map((driveScan.files || []).map(f => [f.id, f]));
+      const { lockedFolder, hiddenFolders, readOnlyFolders } = folderPrefs;
+      const isExcludedFromPending = (entry?: DriveScanEntry | null) => {
+        if (!entry) return false;
+        if (lockedFolder?.path && !pathMatchesOrChild(entry.folderPath, lockedFolder.path)) return true;
+        if (isPathInFolderRules(entry.parentId, entry.folderPath, hiddenFolders)) return true;
+        if (isPathInFolderRules(entry.parentId, entry.folderPath, readOnlyFolders)) return true;
+        return false;
+      };
 
       const byFile = new Map<string, { roles: Set<string>; lastAt: string; lastBy: string }>();
       let mySignedCount = 0;
@@ -428,7 +441,9 @@ async function start() {
 
       let unsignedCount = 0;
       for (const pdfId of pendingPdfIds) {
-        if (!byFile.has(pdfId) && !rejectedFileIds.has(pdfId)) unsignedCount++;
+        if (byFile.has(pdfId) || rejectedFileIds.has(pdfId)) continue;
+        if (isExcludedFromPending(driveFileById.get(pdfId))) continue;
+        unsignedCount++;
       }
 
       let waitingHeadPartial = 0;
@@ -442,7 +457,10 @@ async function start() {
         const hasPcqi = info.roles.has('PCQI');
         if (hasHead && hasPcqi) {
           completed++;
-        } else if (hasHead && !hasPcqi) {
+          continue;
+        }
+        if (isExcludedFromPending(driveFileById.get(fileId))) continue;
+        if (hasHead && !hasPcqi) {
           waitingPcqiPartial++;
           pendingItems.push({ id: fileId, roles: ['HEAD'], waitingFor: 'PCQI', lastAt: info.lastAt, lastBy: info.lastBy });
         } else if (!hasHead && hasPcqi) {
@@ -667,12 +685,12 @@ async function start() {
         if (!rejByFile.has(r.file_id)) rejByFile.set(r.file_id, r);
       }
 
-      const { lockedFolder, hiddenFolders } = await getGlobalFolderPrefs();
+      const { lockedFolder, hiddenFolders, readOnlyFolders } = await getGlobalFolderPrefs();
       const dayMap = new Map<string, { date: string; total: number; signedCount: number; rejectedCount: number; files: any[] }>();
       for (const f of driveScan.files) {
         if (!f.date) continue;
         if (lockedFolder?.path && !pathMatchesOrChild(f.folderPath, lockedFolder.path)) continue;
-        if (hiddenFolders.some(h => h.path && pathMatchesOrChild(f.folderPath, h.path))) continue;
+        if (isPathInFolderRules(f.parentId, f.folderPath, hiddenFolders)) continue;
         if (!dayMap.has(f.date)) {
           dayMap.set(f.date, { date: f.date, total: 0, signedCount: 0, rejectedCount: 0, files: [] });
         }
@@ -681,6 +699,7 @@ async function start() {
         const roles = [...(rolesByFile.get(f.id) || [])];
         const isRejected = f.bucket === 'rejected' || rejByFile.has(f.id);
         const isCompleted = !isRejected && (f.bucket === 'completed' || (roles.includes('HEAD') && roles.includes('PCQI')));
+        const isReadOnly = isPathInFolderRules(f.parentId, f.folderPath, readOnlyFolders);
         if (isRejected) entry.rejectedCount++;
         else if (isCompleted) entry.signedCount++;
         entry.files.push({
@@ -690,6 +709,7 @@ async function start() {
           folderPath: f.folderPath || '',
           status: isRejected ? 'rejected' : isCompleted ? 'completed' : 'pending',
           roles,
+          readOnly: isReadOnly,
           rejection: rejByFile.get(f.id) || null,
           modifiedTime: f.modifiedTime,
         });
@@ -736,7 +756,7 @@ async function start() {
 
       const sigs = check(sigsRes) || [];
       const rejs = check(rejRes) || [];
-      const { lockedFolder, hiddenFolders } = folderPrefs;
+      const { lockedFolder, hiddenFolders, readOnlyFolders } = folderPrefs;
 
       const rolesByFile = new Map<string, Set<string>>();
       for (const s of sigs) {
@@ -762,7 +782,8 @@ async function start() {
         if (f.bucket !== 'pending') continue;
         if (rejectedIds.has(f.id)) continue;
         if (lockedFolder?.path && !pathMatchesOrChild(f.folderPath, lockedFolder.path)) continue;
-        if (hiddenFolders.some(h => h.path && pathMatchesOrChild(f.folderPath, h.path))) continue;
+        if (isPathInFolderRules(f.parentId, f.folderPath, hiddenFolders)) continue;
+        if (isPathInFolderRules(f.parentId, f.folderPath, readOnlyFolders)) continue;
         const roles = [...(rolesByFile.get(f.id) || [])];
         if (roles.includes('HEAD') && roles.includes('PCQI')) continue;
         if ((auth.role === 'HEAD' || auth.role === 'PCQI') && roles.includes(auth.role)) continue;
@@ -836,8 +857,12 @@ async function start() {
         });
       }
       const includeHidden = wantIncludeHidden;
-      const { lockedFolder, hiddenFolders } = includeHidden
-        ? { lockedFolder: null as FolderPrefItem | null, hiddenFolders: [] as FolderPrefItem[] }
+      const { lockedFolder, hiddenFolders, readOnlyFolders } = includeHidden
+        ? {
+            lockedFolder: null as FolderPrefItem | null,
+            hiddenFolders: [] as FolderPrefItem[],
+            readOnlyFolders: [] as FolderPrefItem[],
+          }
         : await getGlobalFolderPrefs();
       const hiddenIds = new Set(hiddenFolders.map(h => h.id));
       const hiddenPaths = hiddenFolders.map(h => h.path).filter(Boolean);
@@ -959,6 +984,12 @@ async function start() {
         const candidatePath = normalizeFolderPath([fullParentPath, folderNameToCheck].filter(Boolean).join('/'));
         return hiddenPaths.some(hp => pathMatchesOrChild(candidatePath, hp));
       };
+      const isCurrentFolderReadOnly = isPathInFolderRules(currentId, fullParentPath, readOnlyFolders);
+      const isSubFolderReadOnly = (folderIdToCheck: string, folderNameToCheck: string) => {
+        if (!readOnlyFolders.length) return false;
+        const candidatePath = normalizeFolderPath([fullParentPath, folderNameToCheck].filter(Boolean).join('/'));
+        return isPathInFolderRules(folderIdToCheck, candidatePath, readOnlyFolders);
+      };
 
       const qParts = [`'${currentId}' in parents`, 'trashed=false'];
       if (hasDateFilter) {
@@ -1026,7 +1057,7 @@ async function start() {
             if (collected.length >= pageSize) break;
             if (isFolderHidden(f.id, f.name)) continue;
             cacheMeta(f.id, f.name, [currentId]);
-            const item = { id: f.id, name: f.name, modifiedTime: f.modifiedTime };
+            const item = { id: f.id, name: f.name, modifiedTime: f.modifiedTime, readOnly: isSubFolderReadOnly(f.id, f.name) };
             folders.push(item);
             collected.push(item);
           }
@@ -1035,7 +1066,7 @@ async function start() {
             const roles = roleMap.get(f.id!) || [];
             if (filterRole && roles.includes(filterRole)) continue;
             cacheMeta(f.id, f.name, [currentId]);
-            const item = { id: f.id, name: f.name, modifiedTime: f.modifiedTime, roles, status };
+            const item = { id: f.id, name: f.name, modifiedTime: f.modifiedTime, roles, status, readOnly: isCurrentFolderReadOnly };
             files.push(item);
             collected.push(item);
           }
@@ -1061,7 +1092,7 @@ async function start() {
           .filter(i => i.mimeType === FOLDER_MIME && !isFolderHidden(i.id, i.name))
           .map(({ id, name, modifiedTime }) => {
             cacheMeta(id, name, [currentId]);
-            return { id, name, modifiedTime };
+            return { id, name, modifiedTime, readOnly: isSubFolderReadOnly(id, name) };
           });
         const rawFiles = collected
           .filter(i => i.mimeType === 'application/pdf')
@@ -1085,6 +1116,7 @@ async function start() {
           roles: roleMap.get(f.id) || [],
           rejection: rejMap.get(f.id) || null,
           status,
+          readOnly: isCurrentFolderReadOnly,
         }));
       }
 
@@ -1096,6 +1128,7 @@ async function start() {
         files,
         nextPageToken,
         lockedFolderActive: lockedRootActive,
+        readOnly: isCurrentFolderReadOnly,
       });
     } catch (e) {
       return sendErr(res, e, 'โหลดรายการไม่ได้');
@@ -1155,6 +1188,18 @@ async function start() {
     }
   });
 
+  const isFileReadOnly = async (fileId: string): Promise<boolean> => {
+    const prefs = await getGlobalFolderPrefs().catch(() => ({ lockedFolder: null, hiddenFolders: [], readOnlyFolders: [] }));
+    if (!prefs.readOnlyFolders.length) return false;
+    const { pending } = await getRoots();
+    const trail = await getTrailUnder(fileId, pending);
+    if (trail === null) return false;
+    const folderPath = normalizeFolderPath(trail.map(t => t.name).join('/'));
+    const parentId = trail[trail.length - 1]?.id || pending;
+    if (trail.some(t => prefs.readOnlyFolders.some(r => r.id === t.id))) return true;
+    return isPathInFolderRules(parentId, folderPath, prefs.readOnlyFolders);
+  };
+
   // POST /api/files/:id (เซ็น/แก้ไข PDF)
   app.post('/api/files/:id', async (req, res) => {
     try {
@@ -1162,6 +1207,9 @@ async function start() {
       if (!auth) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
       const id = String(req.params.id);
       if (!(await inPending(id))) return res.status(404).json({ error: 'ไม่พบไฟล์ในโฟลเดอร์รอเซ็น' });
+      if (await isFileReadOnly(id)) {
+        return res.status(403).json({ error: 'โฟลเดอร์นี้ตั้งค่าเป็นอ่านอย่างเดียว (ไม่ต้องเซ็น)' });
+      }
 
       const { page, x, y, w, h, image, whiteouts = [], textBoxes = [] } = req.body || {};
       const hasSig =
@@ -1271,6 +1319,9 @@ async function start() {
       if (!auth) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
       const id = String(req.params.id);
       if (!(await inPending(id))) return res.status(404).json({ error: 'ไม่พบไฟล์ในโฟลเดอร์รอเซ็น' });
+      if (await isFileReadOnly(id)) {
+        return res.status(403).json({ error: 'โฟลเดอร์นี้ตั้งค่าเป็นอ่านอย่างเดียว (ไม่ต้องเซ็น)' });
+      }
 
       const { reason = '' } = req.body || {};
       if (await lock(id, req.get('x-session') || '', auth.name)) {
@@ -1418,7 +1469,12 @@ async function start() {
       if ('lastName' in body) patch.last_name = String(body.lastName ?? '').trim();
       if ('sigOpts' in body && body.sigOpts && typeof body.sigOpts === 'object') {
         const prevOpts = auth.sig_opts && typeof auth.sig_opts === 'object' ? auth.sig_opts : {};
-        const { lockedFolder: _ignoreLock, hiddenFolders: _ignoreHidden, ...safeSigOpts } = body.sigOpts;
+        const {
+          lockedFolder: _ignoreLock,
+          hiddenFolders: _ignoreHidden,
+          readOnlyFolders: _ignoreReadOnly,
+          ...safeSigOpts
+        } = body.sigOpts;
         patch.sig_opts = { ...prevOpts, ...safeSigOpts };
       }
       if (
